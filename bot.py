@@ -53,17 +53,27 @@ CASES = {
     ]},
 }
 
+user_cache = {}
+
 def get_user(user_id):
     uid = str(user_id)
+    if uid in user_cache:
+        return user_cache[uid]
     res = supabase.table("users").select("*").eq("user_id", uid).execute()
     if not res.data:
         new_user = {"user_id": uid, "balance": 100, "a": 1, "cost": 150, "last_bonus": 0, "status": "👶 Новичок"}
         supabase.table("users").insert(new_user).execute()
+        user_cache[uid] = new_user
         return new_user
-    return res.data[0]
+    user_cache[uid] = res.data[0]
+    return user_cache[uid]
 
 def update_user(user_id, u):
-    supabase.table("users").update({"balance": u["balance"], "a": u["a"], "cost": u["cost"], "last_bonus": u["last_bonus"], "status": u["status"]}).eq("user_id", str(user_id)).execute()
+    uid = str(user_id)
+    user_cache[uid] = u
+    data = {"balance": u["balance"], "a": u["a"], "cost": u["cost"], "last_bonus": u["last_bonus"], "status": u["status"]}
+    threading.Thread(target=lambda: supabase.table("users").update(data).eq("user_id", uid).execute(), daemon=True).start()
+
 
 def main_menu_kb():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
