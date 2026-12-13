@@ -29,7 +29,7 @@ threading.Thread(target=run_web_server, daemon=True).start()
 
 
 # 1. Вставь токен своего бота от @BotFather (внутри кавычек)
-TOKEN = "9119610486:AAGCBpb8mqh9cQ5IVW8Eki0lV7xIvBbPARU"
+TOKEN = "9119610486:AAFOA_YNI1rX0_WglyR80kh7MpP8xyEw9Rc"
 
 # 2. Вставь свой числовой Telegram ID (узнать можно через @userinfobot)
 ADMIN_ID = 6962796379
