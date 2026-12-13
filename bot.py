@@ -196,27 +196,113 @@ def open_single_case(m):
     update_user(m.from_user.id, u)
     bot.edit_message_text(chat_id=m.chat.id, message_id=msg.message_id, text=f"🎉 **{case['name']} открыт!**\n🎁 Выпало: **{won['label']}**{extra}\n\n🏅 Статус: **{u['status']}**\n⛏️ Клик: **+{u['a']}**\n💵 Баланс: **{u['balance']}** токенов", parse_mode="Markdown")
 @bot.message_handler(func=lambda m: m.text == "⛏️ Фармилка")
+click_counts = {}
+
+def tap_inline_kb(power):
+    kb = types.InlineKeyboardMarkup()
+    kb.add(types.InlineKeyboardButton(f"⛏️ ТАПНУТЬ (+{power})", callback_data="tap_coin"))
+    kb.add(types.InlineKeyboardButton("⬆️ Улучшить фармилку", callback_data="tap_upgrade_info"))
+    return kb
+
+@bot.message_handler(func=lambda m: m.text == "⛏️ Фармилка")
 def open_farm(m):
     u = get_user(m.from_user.id)
-    bot.send_message(m.chat.id, f"⛏️ Кликай, чтобы копить баблишко!\nДоход: **+{u['a']}** за клик.", parse_mode="Markdown", reply_markup=farm_kb())
+    bot.send_message(
+        m.chat.id,
+        f"⛏️ **Скоростная фармилка**\n"
+        f"💵 Баланс: **{u['balance']}** токенов\n"
+        f"⚡ Доход за тап: **+{u['a']}**",
+        parse_mode="Markdown",
+        reply_markup=tap_inline_kb(u["a"])
+    )
 
-@bot.message_handler(func=lambda m: m.text == "💰 Кликать")
-def do_click(m):
-    u = get_user(m.from_user.id); u["balance"] += u["a"]; update_user(m.from_user.id, u)
-    bot.send_message(m.chat.id, f"+{u['a']} tokens (Баланс: {u['balance']})", reply_markup=farm_kb())
+@bot.callback_query_handler(func=lambda c: c.data == "tap_coin")
+def handle_inline_tap(c):
+    uid = c.from_user.id
+    u = get_user(uid)
+    u["balance"] += u["a"]
+    user_cache[str(uid)] = u
 
-@bot.message_handler(func=lambda m: m.text == "⬆️ Улучшить фармилку")
-def upgrade_info(m):
-    u = get_user(m.from_user.id); next_a = 10 if u["a"] == 1 else u["a"] + 20
-    kb = types.ReplyKeyboardMarkup(resize_keyboard=True); kb.row("✅ Купить улучшение", "⛏️ Фармилка")
-    bot.send_message(m.chat.id, f"⛏️ **Улучшение фармилки**\n💵 Баланс: {u['balance']}\nСейчас: +{u['a']} -> После: +{next_a}\n💰 Цена: **{u['cost']}** токенов", parse_mode="Markdown", reply_markup=kb)
+    click_counts[uid] = click_counts.get(uid, 0) + 1
+    if click_counts[uid] % 5 == 0:
+        update_user(uid, u)
 
-@bot.message_handler(func=lambda m: m.text == "✅ Купить улучшение")
-def buy_upgrade(m):
-    u = get_user(m.from_user.id)
-    if u["balance"] < u["cost"]: return bot.send_message(m.chat.id, f"❌ Недостаточно средств! Баланс: {u['balance']}.", reply_markup=farm_kb())
-    u["balance"] -= u["cost"]; u["a"] = 10 if u["a"] == 1 else u["a"] + 20; u["cost"] = int(round((u["cost"] * 2.5) / 50.0) * 50); update_user(m.from_user.id, u)
-    bot.send_message(m.chat.id, f"✅ Куплено! Теперь **+{u['a']}** за клик. След. уровень: **{u['cost']}**.", parse_mode="Markdown", reply_markup=farm_kb())
+    bot.answer_callback_query(c.id, f"+{u['a']} 💰")
+    try:
+        bot.edit_message_text(
+            chat_id=c.message.chat.id,
+            message_id=c.message.message_id,
+            text=(
+                f"⛏️ **Скоростная фармилка**\n"
+                f"💵 Баланс: **{u['balance']}** токенов\n"
+                f"⚡ Доход за тап: **+{u['a']}**"
+            ),
+            parse_mode="Markdown",
+            reply_markup=tap_inline_kb(u["a"])
+        )
+    except Exception:
+        pass
+
+@bot.callback_query_handler(func=lambda c: c.data == "tap_upgrade_info")
+def handle_inline_upgrade_info(c):
+    u = get_user(c.from_user.id)
+    next_a = 10 if u["a"] == 1 else u["a"] + 20
+    kb = types.InlineKeyboardMarkup()
+    kb.add(types.InlineKeyboardButton(f"✅ Купить за {u['cost']} 💰", callback_data="tap_buy_upgrade"))
+    kb.add(types.InlineKeyboardButton("🔙 Назад к тапам", callback_data="tap_back"))
+    bot.answer_callback_query(c.id)
+    bot.edit_message_text(
+        chat_id=c.message.chat.id,
+        message_id=c.message.message_id,
+        text=(
+            f"⬆️ **Улучшение фармилки**\n"
+            f"💵 Баланс: **{u['balance']}** токенов\n\n"
+            f"Сейчас: **+{u['a']}** за тап\n"
+            f"После улучшения: **+{next_a}** за тап\n"
+            f"💰 Стоимость: **{u['cost']}** токенов"
+        ),
+        parse_mode="Markdown",
+        reply_markup=kb
+    )
+
+@bot.callback_query_handler(func=lambda c: c.data == "tap_buy_upgrade")
+def handle_inline_buy_upgrade(c):
+    uid = c.from_user.id
+    u = get_user(uid)
+    if u["balance"] < u["cost"]:
+        return bot.answer_callback_query(c.id, f"❌ Не хватает токенов! Нужно {u['cost']}", show_alert=True)
+    u["balance"] -= u["cost"]
+    u["a"] = 10 if u["a"] == 1 else u["a"] + 20
+    u["cost"] = int(round((u["cost"] * 2.5) / 50.0) * 50)
+    update_user(uid, u)
+    bot.answer_callback_query(c.id, f"✅ Улучшено до +{u['a']} за тап!")
+    bot.edit_message_text(
+        chat_id=c.message.chat.id,
+        message_id=c.message.message_id,
+        text=(
+            f"⛏️ **Скоростная фармилка**\n"
+            f"💵 Баланс: **{u['balance']}** токенов\n"
+            f"⚡ Доход за тап: **+{u['a']}**"
+        ),
+        parse_mode="Markdown",
+        reply_markup=tap_inline_kb(u["a"])
+    )
+
+@bot.callback_query_handler(func=lambda c: c.data == "tap_back")
+def handle_inline_back(c):
+    u = get_user(c.from_user.id)
+    bot.answer_callback_query(c.id)
+    bot.edit_message_text(
+        chat_id=c.message.chat.id,
+        message_id=c.message.message_id,
+        text=(
+            f"⛏️ **Скоростная фармилка**\n"
+            f"💵 Баланс: **{u['balance']}** токенов\n"
+            f"⚡ Доход за тап: **+{u['a']}**"
+        ),
+        parse_mode="Markdown",
+        reply_markup=tap_inline_kb(u["a"])
+    )
 
 @bot.message_handler(func=lambda m: m.text == "🎁 Бонус")
 def daily_bonus(m):
