@@ -252,7 +252,6 @@ def open_single_case(m):
         else: u["status"] = won["value"]
     update_user(m.from_user.id, u)
     bot.edit_message_text(chat_id=m.chat.id, message_id=msg.message_id, text=f"🎉 **{case['name']} открыт!**\n🎁 Выпало: **{won['label']}**{extra}\n\n🏅 Статус: **{u['status']}**\n⛏️ Клик: **+{u['a']}**\n💵 Баланс: **{u['balance']}** токенов", parse_mode="Markdown")
-@bot.message_handler(func=lambda m: m.text == "⛏️ Фармилка")
 click_counts = {}
 
 def tap_inline_kb(power):
