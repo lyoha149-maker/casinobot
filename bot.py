@@ -54,19 +54,21 @@ CASES = {
 }
 
 user_cache = {}
+db_lock = threading.Lock()
 
 def get_user(user_id):
     uid = str(user_id)
-    if uid in user_cache:
+    with db_lock:
+        if uid in user_cache:
+            return user_cache[uid]
+        res = supabase.table("users").select("*").eq("user_id", uid).execute()
+        if not res.data:
+            new_user = {"user_id": uid, "balance": 100, "a": 1, "cost": 150, "last_bonus": 0, "status": "👶 Новичок"}
+            supabase.table("users").insert(new_user).execute()
+            user_cache[uid] = new_user
+            return new_user
+        user_cache[uid] = res.data[0]
         return user_cache[uid]
-    res = supabase.table("users").select("*").eq("user_id", uid).execute()
-    if not res.data:
-        new_user = {"user_id": uid, "balance": 100, "a": 1, "cost": 150, "last_bonus": 0, "status": "👶 Новичок"}
-        supabase.table("users").insert(new_user).execute()
-        user_cache[uid] = new_user
-        return new_user
-    user_cache[uid] = res.data[0]
-    return user_cache[uid]
 
 def update_user(user_id, u):
     uid = str(user_id)
