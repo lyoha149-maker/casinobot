@@ -389,7 +389,7 @@ def handle_steps(m):
     if uid not in active_games: return bot.send_message(m.chat.id, "🤔 Пользуйся кнопками меню:", reply_markup=main_menu_kb())
     st = active_games[uid]; game = st["game"]
 
-        if st["step"] == "enter_promo":
+      if st["step"] == "enter_promo":
         active_games.pop(uid, None)
         code = m.text.strip().upper()
         res = supabase.table("promos").select("*").eq("code", code).execute()
