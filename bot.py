@@ -385,9 +385,12 @@ def select_game(m):
 
 @bot.message_handler(func=lambda m: True)
 def handle_steps(m):
-    uid = m.from_user.id; u = get_user(uid)
-    if uid not in active_games: return bot.send_message(m.chat.id, "🤔 Пользуйся кнопками меню:", reply_markup=main_menu_kb())
-    st = active_games[uid]; game = st["game"]
+    uid = m.from_user.id
+    u = get_user(uid)
+    if uid not in active_games:
+        return bot.send_message(m.chat.id, "🤔 Пользуйся кнопками меню:", reply_markup=main_menu_kb())
+    st = active_games[uid]
+    game = st["game"]
 
     if st["step"] == "enter_promo":
         active_games.pop(uid, None)
@@ -401,78 +404,114 @@ def handle_steps(m):
         supabase.table("promos").update({"uses_left": promo["uses_left"] - 1}).eq("code", code).execute()
         return bot.send_message(m.chat.id, f"🎉 Промокод **`{code}`** активирован! **+{promo['reward']}** 💰", parse_mode="Markdown", reply_markup=main_menu_kb())
 
-if st["step"] == "bet":
-        if not m.text.isdigit(): return bot.send_message(m.chat.id, "⚠️ Введи ставку цифрами!")
+    if st["step"] == "bet":
+        if not m.text.isdigit():
+            return bot.send_message(m.chat.id, "⚠️ Введи ставку цифрами!")
         bet = int(m.text)
-        if bet <= 0 or bet > u["balance"]: return bot.send_message(m.chat.id, f"❌ Неверная ставка! Баланс: {u['balance']}")
-        u["balance"] -= bet; update_user(uid, u); st["bet"] = bet
+        if bet <= 0 or bet > u["balance"]:
+            return bot.send_message(m.chat.id, f"❌ Неверная ставка! Баланс: {u['balance']}")
+        u["balance"] -= bet
+        update_user(uid, u)
+        st["bet"] = bet
         if game == "🎯 Границы x100":
             st.update({"step": "bounds_guess", "secret": random.randint(1, 100), "min": 1, "max": 100, "mult": 100.0})
             bot.send_message(m.chat.id, "🔢 Загадано от **1 до 100** (x100). Введи число:", parse_mode="Markdown", reply_markup=types.ReplyKeyboardRemove())
         elif game == "💣 Сапёр":
             st.update({"step": "mines_pick", "bomb": random.randint(1, 4)})
-            kb = types.ReplyKeyboardMarkup(resize_keyboard=True); kb.row("1", "2", "3", "4")
+            kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
+            kb.row("1", "2", "3", "4")
             bot.send_message(m.chat.id, "💣 Выбирай клетку (1-4):", reply_markup=kb)
         elif game == "🎲 Кости":
             st["step"] = "dice_pick"
-            kb = types.ReplyKeyboardMarkup(resize_keyboard=True); kb.row("1-3 (x2)", "4-6 (x2)"); kb.row("1", "2", "3", "4", "5", "6")
+            kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
+            kb.row("1-3 (x2)", "4-6 (x2)")
+            kb.row("1", "2", "3", "4", "5", "6")
             bot.send_message(m.chat.id, "🎲 Выбери диапазон (x2) или число (x6):", reply_markup=kb)
         elif game == "🎡 Рулетка":
             st["step"] = "roulette_pick"
-            kb = types.ReplyKeyboardMarkup(resize_keyboard=True); kb.row("🔴 Красный (x2)", "⚫ Чёрный (x2)"); kb.row("🧶 Мохнатый (x5)")
+            kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
+            kb.row("🔴 Красный (x2)", "⚫ Чёрный (x2)")
+            kb.row("🧶 Мохнатый (x5)")
             bot.send_message(m.chat.id, "🎡 Выбери ставку:", reply_markup=kb)
         return
 
     if st["step"] == "bounds_guess":
-        if not m.text.isdigit(): return bot.send_message(m.chat.id, "⚠️ Введи число от 1 до 100!")
-        g = int(m.text); sec = st["secret"]
+        if not m.text.isdigit():
+            return bot.send_message(m.chat.id, "⚠️ Введи число от 1 до 100!")
+        g = int(m.text)
+        sec = st["secret"]
         if g == sec:
-            win = int(st["bet"] * st["mult"]); u["balance"] += win; update_user(uid, u); active_games.pop(uid, None)
+            win = int(st["bet"] * st["mult"])
+            u["balance"] += win
+            update_user(uid, u)
+            active_games.pop(uid, None)
             return bot.send_message(m.chat.id, f"🔥 **ПОПАДАНИЕ!** Число: {sec}\n💰 Выигрыш: **+{win}** (x{st['mult']})\n💵 Баланс: {u['balance']}", parse_mode="Markdown", reply_markup=casino_kb())
         if g < st["min"] or g > st["max"]:
             st["mult"] = round(st["mult"] * 0.25, 1)
             if st["mult"] < 1.0:
-                active_games.pop(uid, None); bot.send_message(m.chat.id, f"🤦‍♂️ Мимо границ {st['min']}-{st['max']}! Проигрыш. Было: {sec}", reply_markup=casino_kb())
-            else: bot.send_message(m.chat.id, f"🤦‍♂️ Мимо границ **{st['min']}-{st['max']}**! Штраф до **x{st['mult']}**. Введи число:", parse_mode="Markdown")
+                active_games.pop(uid, None)
+                bot.send_message(m.chat.id, f"🤦‍♂️ Мимо границ {st['min']}-{st['max']}! Проигрыш. Было: {sec}", reply_markup=casino_kb())
+            else:
+                bot.send_message(m.chat.id, f"🤦‍♂️ Мимо границ **{st['min']}-{st['max']}**! Штраф до **x{st['mult']}**. Введи число:", parse_mode="Markdown")
         else:
-            if g < sec: st["min"] = g + 1; d = "⬆️ БОЛЬШЕ"
-            else: st["max"] = g - 1; d = "⬇️ МЕНЬШЕ"
+            if g < sec:
+                st["min"] = g + 1
+                d = "⬆️ БОЛЬШЕ"
+            else:
+                st["max"] = g - 1
+                d = "⬇️ МЕНЬШЕ"
             st["mult"] = round(st["mult"] / 2.5, 1)
             if st["mult"] < 1.0:
-                active_games.pop(uid, None); bot.send_message(m.chat.id, f"💀 Икс упал ниже x1! Было загадано: **{sec}**", parse_mode="Markdown", reply_markup=casino_kb())
-            else: bot.send_message(m.chat.id, f"{d} | Границы: **{st['min']}-{st['max']}** | Икс: **x{st['mult']}**", parse_mode="Markdown")
+                active_games.pop(uid, None)
+                bot.send_message(m.chat.id, f"💀 Икс упал ниже x1! Было загадано: **{sec}**", parse_mode="Markdown", reply_markup=casino_kb())
+            else:
+                bot.send_message(m.chat.id, f"{d} | Границы: **{st['min']}-{st['max']}** | Икс: **x{st['mult']}**", parse_mode="Markdown")
         return
 
     if st["step"] == "mines_pick":
-        if m.text not in ("1", "2", "3", "4"): return bot.send_message(m.chat.id, "Выбери 1, 2, 3 или 4!")
+        if m.text not in ("1", "2", "3", "4"):
+            return bot.send_message(m.chat.id, "Выбери 1, 2, 3 или 4!")
         active_games.pop(uid, None)
-        if int(m.text) == st["bomb"]: bot.send_message(m.chat.id, f"💥 БАБАХ! Бомба в клетке {st['bomb']}.", reply_markup=casino_kb())
+        if int(m.text) == st["bomb"]:
+            bot.send_message(m.chat.id, f"💥 БАБАХ! Бомба в клетке {st['bomb']}.", reply_markup=casino_kb())
         else:
-            win = int(st["bet"] * 1.3); u["balance"] += win; update_user(uid, u)
+            win = int(st["bet"] * 1.3)
+            u["balance"] += win
+            update_user(uid, u)
             bot.send_message(m.chat.id, f"💎 Чисто! Бомба в {st['bomb']}. Выигрыш: **+{win}** (x1.3)", parse_mode="Markdown", reply_markup=casino_kb())
         return
 
     if st["step"] == "dice_pick":
-        if m.text not in ("1-3 (x2)", "4-6 (x2)", "1", "2", "3", "4", "5", "6"): return bot.send_message(m.chat.id, "Нажми кнопку!")
-        dice = random.randint(1, 6); win = 0
-        if (m.text == "1-3 (x2)" and dice <= 3) or (m.text == "4-6 (x2)" and dice >= 4): win = st["bet"] * 2
-        elif m.text.isdigit() and int(m.text) == dice: win = st["bet"] * 6
+        if m.text not in ("1-3 (x2)", "4-6 (x2)", "1", "2", "3", "4", "5", "6"):
+            return bot.send_message(m.chat.id, "Нажми кнопку!")
+        dice = random.randint(1, 6)
+        win = 0
+        if (m.text == "1-3 (x2)" and dice <= 3) or (m.text == "4-6 (x2)" and dice >= 4):
+            win = st["bet"] * 2
+        elif m.text.isdigit() and int(m.text) == dice:
+            win = st["bet"] * 6
         active_games.pop(uid, None)
         if win > 0:
-            u["balance"] += win; update_user(uid, u)
+            u["balance"] += win
+            update_user(uid, u)
             bot.send_message(m.chat.id, f"🎲 Выпало **{dice}**! Выигрыш: **+{win}**!", parse_mode="Markdown", reply_markup=casino_kb())
-        else: bot.send_message(m.chat.id, f"🎲 Выпало **{dice}**. Не зашло!", parse_mode="Markdown", reply_markup=casino_kb())
+        else:
+            bot.send_message(m.chat.id, f"🎲 Выпало **{dice}**. Не зашло!", parse_mode="Markdown", reply_markup=casino_kb())
         return
 
     if st["step"] == "roulette_pick":
-        if m.text not in ("🔴 Красный (x2)", "⚫ Чёрный (x2)", "🧶 Мохнатый (x5)"): return bot.send_message(m.chat.id, "Выбери кнопку!")
+        if m.text not in ("🔴 Красный (x2)", "⚫ Чёрный (x2)", "🧶 Мохнатый (x5)"):
+            return bot.send_message(m.chat.id, "Выбери кнопку!")
         roll = random.randint(1, 11)
         res, mult = ("🔴 Красный (x2)", 2) if roll <= 5 else (("⚫ Чёрный (x2)", 2) if roll <= 10 else ("🧶 Мохнатый (x5)", 5))
         active_games.pop(uid, None)
         if m.text == res:
-            win = st["bet"] * mult; u["balance"] += win; update_user(uid, u)
+            win = st["bet"] * mult
+            u["balance"] += win
+            update_user(uid, u)
             bot.send_message(m.chat.id, f"🎡 Выпал {res}! Выигрыш: **+{win}**!", parse_mode="Markdown", reply_markup=casino_kb())
-        else: bot.send_message(m.chat.id, f"🎡 Выпал {res}. Не повезло!", reply_markup=casino_kb())
+        else:
+            bot.send_message(m.chat.id, f"🎡 Выпал {res}. Не повезло!", reply_markup=casino_kb())
 
-print("Бот запущен с кейсами и Supabase...")
-bot.infinity_polling(skip_pending=True)
+print("Бот запущен со всеми обновами...")
+bot.infinity_polling(skip_pending=True, allowed_updates=["message", "callback_query"])
