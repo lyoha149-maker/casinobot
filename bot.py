@@ -1,6 +1,6 @@
 import telebot
 from telebot import types
-import json
+from supabase import create_client, Client
 import os
 import random
 import time
@@ -13,13 +13,6 @@ class KeepAliveHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b"Bot is alive!")
 
-    def do_HEAD(self):
-        self.send_response(200)
-        self.end_headers()
-
-
-    
-
 def run_web_server():
     port = int(os.environ.get("PORT", 8080))
     server = HTTPServer(("0.0.0.0", port), KeepAliveHandler)
@@ -27,45 +20,64 @@ def run_web_server():
 
 threading.Thread(target=run_web_server, daemon=True).start()
 
-
-# 1. Вставь токен своего бота от @BotFather (внутри кавычек)
-TOKEN = "9119610486:AAFOA_YNI1rX0_WglyR80kh7MpP8xyEw9Rc"
-
-# 2. Вставь свой числовой Telegram ID (узнать можно через @userinfobot)
+TOKEN = "9119610486:AAF82yXAZuQ9ZstQgfJCXgQ7QXyDhldxOgQ"
 ADMIN_ID = 6962796379
 
+SUPABASE_URL = "https://usfmwxlewlanosvtosrp.supabase.co"
+SUPABASE_KEY = "sb_publishable_hR7Rh4NzpzKVoM-3HApD3Q_thaTiAgy"
+
+supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 bot = telebot.TeleBot(TOKEN)
-DB_FILE = "users.json"
 
-def load_db():
-    if not os.path.exists(DB_FILE):
-        return {}
-    with open(DB_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-def save_db(data):
-    with open(DB_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=4)
+STATUSES = {
+    "🥉 Бронза — 500": {"name": "🥉 Бронза", "price": 500},
+    "🥈 Серебро — 1500": {"name": "🥈 Серебро", "price": 1500},
+    "🥇 Золото — 5000": {"name": "🥇 Золото", "price": 5000},
+    "💎 Мажор — 15000": {"name": "💎 Мажор", "price": 15000},
+    "👑 Король Казино — 50000": {"name": "👑 Король Казино", "price": 50000},
+}
 
 def get_user(user_id):
-    db = load_db()
     uid = str(user_id)
-    if uid not in db:
-        db[uid] = {"balance": 100, "a": 1, "cost": 150, "last_bonus": 0}
-        save_db(db)
-    return db[uid]
+    res = supabase.table("users").select("*").eq("user_id", uid).execute()
+    if not res.data:
+        new_user = {
+            "user_id": uid,
+            "balance": 100,
+            "a": 1,
+            "cost": 150,
+            "last_bonus": 0,
+            "status": "👶 Новичок"
+        }
+        supabase.table("users").insert(new_user).execute()
+        return new_user
+    return res.data[0]
 
 def update_user(user_id, user_data):
-    db = load_db()
-    db[str(user_id)] = user_data
-    save_db(db)
+    uid = str(user_id)
+    data_to_save = {
+        "balance": user_data["balance"],
+        "a": user_data["a"],
+        "cost": user_data["cost"],
+        "last_bonus": user_data["last_bonus"],
+        "status": user_data["status"]
+    }
+    supabase.table("users").update(data_to_save).eq("user_id", uid).execute()
 
 active_games = {}
 
 def main_menu_kb():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
     kb.row("⛏️ Фармилка", "🎰 Казино")
-    kb.row("🎁 Бонус", "💵 Баланс")
+    kb.row("👑 Магазин", "🎁 Бонус")
+    kb.row("💵 Баланс")
+    return kb
+
+def shop_kb():
+    kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    for btn_text in STATUSES.keys():
+        kb.row(btn_text)
+    kb.row("🔙 В меню")
     return kb
 
 def farm_kb():
@@ -117,11 +129,10 @@ def admin_give_all(message):
         bot.send_message(message.chat.id, "Формат: `/all СУММА`", parse_mode="Markdown")
         return
     amount = int(parts[1])
-    db = load_db()
-    for uid in db:
-        db[uid]["balance"] += amount
-    save_db(db)
-    bot.send_message(message.chat.id, f"🎉 Всем ({len(db)} чел.) начислено по **{amount}** токенов!", parse_mode="Markdown")
+    res = supabase.table("users").select("user_id, balance").execute()
+    for row in res.data:
+        supabase.table("users").update({"balance": row["balance"] + amount}).eq("user_id", row["user_id"]).execute()
+    bot.send_message(message.chat.id, f"🎉 Всем ({len(res.data)} чел.) начислено по **{amount}** токенов!", parse_mode="Markdown")
 
 @bot.message_handler(commands=["send"])
 def admin_broadcast(message):
@@ -131,12 +142,12 @@ def admin_broadcast(message):
     if not text:
         bot.send_message(message.chat.id, "Формат: `/send Текст вашей рассылки`", parse_mode="Markdown")
         return
-    db = load_db()
+    res = supabase.table("users").select("user_id").execute()
     sent = 0
     blocked = 0
-    for uid in db:
+    for row in res.data:
         try:
-            bot.send_message(int(uid), text)
+            bot.send_message(int(row["user_id"]), text)
             sent += 1
             time.sleep(0.05)
         except Exception:
@@ -151,9 +162,10 @@ def cmd_start(message):
         "Привет! Я бот-казино и кликер 🎰💸\n\n"
         "🔥 **Что доступно:**\n"
         "⛏️ Многоуровневая прокачка фармилки (10, 30, 50...)\n"
+        "👑 Магазин крутых статусов\n"
         "🎁 Ежедневные подарки каждые 24 часа\n"
         "🎯 Игры «Границы x100», «Сапёр» 💣, «Кости» 🎲 и «Рулетка» 🎡\n"
-        "✅ Весь прогресс сохраняется автоматически!\n\n"
+        "✅ Весь прогресс сохраняется в облаке!\n\n"
         f"💵 Твой баланс: **{user['balance']}** токенов"
     )
     bot.send_message(message.chat.id, text, parse_mode="Markdown", reply_markup=main_menu_kb())
@@ -167,7 +179,52 @@ def back_to_menu(message):
 @bot.message_handler(func=lambda m: m.text == "💵 Баланс")
 def check_balance(message):
     user = get_user(message.from_user.id)
-    bot.send_message(message.chat.id, f"💵 Ваш баланс: **{user['balance']}** токенов\n⛏️ Доход за клик: **+{user['a']}**\n🆔 Ваш ID: `{message.from_user.id}`", parse_mode="Markdown", reply_markup=main_menu_kb())
+    bot.send_message(
+        message.chat.id,
+        f"👤 **Ваш профиль**\n"
+        f"🏅 Статус: **{user['status']}**\n"
+        f"💵 Баланс: **{user['balance']}** токенов\n"
+        f"⛏️ Доход за клик: **+{user['a']}**\n"
+        f"🆔 Ваш ID: `{message.from_user.id}`",
+        parse_mode="Markdown",
+        reply_markup=main_menu_kb()
+    )
+
+@bot.message_handler(func=lambda m: m.text == "👑 Магазин")
+def open_shop(message):
+    user = get_user(message.from_user.id)
+    text = (
+        f"👑 **Магазин статусов**\n"
+        f"🏅 Ваш текущий статус: **{user['status']}**\n"
+        f"💵 Ваш баланс: **{user['balance']}** токенов\n\n"
+        f"Выберите статус, который хотите приобрести:"
+    )
+    bot.send_message(message.chat.id, text, parse_mode="Markdown", reply_markup=shop_kb())
+
+@bot.message_handler(func=lambda m: m.text in STATUSES)
+def buy_status(message):
+    user = get_user(message.from_user.id)
+    item = STATUSES[message.text]
+
+    if user["status"] == item["name"]:
+        bot.send_message(message.chat.id, f"⚠️ У вас уже установлен статус **{item['name']}**!", parse_mode="Markdown", reply_markup=shop_kb())
+        return
+
+    if user["balance"] < item["price"]:
+        bot.send_message(message.chat.id, f"❌ Недостаточно токенов! Нужно **{item['price']}**, а у вас **{user['balance']}**.", parse_mode="Markdown", reply_markup=shop_kb())
+        return
+
+    user["balance"] -= item["price"]
+    user["status"] = item["name"]
+    update_user(message.from_user.id, user)
+
+    bot.send_message(
+        message.chat.id,
+        f"🎉 Поздравляем! Вы купили статус **{item['name']}**!\n"
+        f"💵 Остаток на балансе: **{user['balance']}** токенов.",
+        parse_mode="Markdown",
+        reply_markup=shop_kb()
+    )
 
 @bot.message_handler(func=lambda m: m.text == "⛏️ Фармилка")
 def open_farm(message):
@@ -201,7 +258,6 @@ def buy_upgrade(message):
     user["cost"] = int(round((user["cost"] * 2.5) / 50.0) * 50)
     update_user(message.from_user.id, user)
     bot.send_message(message.chat.id, f"✅ Улучшение куплено!\nТеперь вы получаете **+{user['a']}** токенов за клик.\nСледующий уровень будет стоить: **{user['cost']}** токенов.", parse_mode="Markdown", reply_markup=farm_kb())
-
 @bot.message_handler(func=lambda m: m.text == "🎁 Бонус")
 def daily_bonus(message):
     user = get_user(message.from_user.id)
@@ -212,31 +268,31 @@ def daily_bonus(message):
         user["balance"] += reward
         user["last_bonus"] = now
         update_user(message.from_user.id, user)
-        bot.send_message(message.chat.id, f"🎁 Вы забрали ежедневный подарок: **+{reward}** токенов!\n💵 Ваш баланс: **{user['balance']}** токенов.\nПриходите за следующим через 24 часа!", parse_mode="Markdown", reply_markup=main_menu_kb())
+        bot.send_message(message.chat.id, f"🎁 Вы забрали ежедневный подарок: **+{reward}** токенов!\n💵 Ваш баланс: **{user['balance']}** токенов.", parse_mode="Markdown", reply_markup=main_menu_kb())
     else:
-        left = int(cooldown - (now - user["last_bonus"]))
-        hours = left // 3600
-        mins = (left % 3600) // 60
-        bot.send_message(message.chat.id, f"⏳ Вы уже забирали подарок сегодня!\nСледующий бонус будет доступен через **{hours} ч. {mins} мин.**", parse_mode="Markdown", reply_markup=main_menu_kb())
+        rem = int(cooldown - (now - user["last_bonus"]))
+        hours = rem // 3600
+        mins = (rem % 3600) // 60
+        bot.send_message(message.chat.id, f"⏳ Бонус уже получен! Следующий через **{hours} ч. {mins} мин.**", parse_mode="Markdown", reply_markup=main_menu_kb())
 
 @bot.message_handler(func=lambda m: m.text == "🎰 Казино")
 def open_casino(message):
-    user = get_user(message.from_user.id)
     active_games.pop(message.from_user.id, None)
-    bot.send_message(message.chat.id, f"🎰 Выберите игру (Баланс: **{user['balance']}** токенов):", parse_mode="Markdown", reply_markup=casino_kb())
+    user = get_user(message.from_user.id)
+    bot.send_message(message.chat.id, f"🎰 Добро пожаловать в казино!\n💵 Ваш баланс: **{user['balance']}** токенов\nВыберите игру:", parse_mode="Markdown", reply_markup=casino_kb())
 
 @bot.message_handler(func=lambda m: m.text in ("🎯 Границы x100", "💣 Сапёр", "🎲 Кости", "🎡 Рулетка"))
-def ask_bet(message):
+def select_game(message):
     user = get_user(message.from_user.id)
     if user["balance"] <= 0:
-        kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
-        kb.row("⛏️ Фармилка", "🎁 Бонус")
-        bot.send_message(message.chat.id, "💸 На балансе 0! Иди покликай в фармилке или забери бонус.", reply_markup=kb)
+        bot.send_message(message.chat.id, "❌ У тебя 0 токенов! Иди покликай в фармилке ⛏️", reply_markup=main_menu_kb())
         return
     active_games[message.from_user.id] = {"game": message.text, "step": "bet"}
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
-    kb.row(str(user["balance"]), "🎰 Казино")
-    bot.send_message(message.chat.id, f"Игра **{message.text}**\n💵 Ваш баланс: {user['balance']} токенов.\nВведите сумму ставки (или нажмите кнопку ва-банк):", parse_mode="Markdown", reply_markup=kb)
+    kb.row(str(user["balance"]))
+    kb.row("🔙 В меню")
+    bot.send_message(message.chat.id, f"🎮 Игра: **{message.text}**\n💵 Баланс: **{user['balance']}** токенов.\nВведите сумму ставки (или нажмите кнопку ва-банк):", parse_mode="Markdown", reply_markup=kb)
+
 @bot.message_handler(func=lambda m: True)
 def handle_steps(message):
     uid = message.from_user.id
@@ -389,5 +445,5 @@ def handle_steps(message):
         else:
             bot.send_message(message.chat.id, f"🎡 Выпал {res}. Не повезло!", reply_markup=casino_kb())
 
-print("Бот запущен...")
+print("Бот запущен с базой Supabase...")
 bot.infinity_polling(skip_pending=True)
