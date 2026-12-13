@@ -81,8 +81,10 @@ def main_menu_kb():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
     kb.row("⛏️ Фармилка", "🎰 Казино")
     kb.row("👑 Магазин", "📦 Кейсы")
+    kb.row("🏆 Топ", "🎟️ Промокод")
     kb.row("🎁 Бонус", "💵 Баланс")
     return kb
+
 
 def shop_kb():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
@@ -153,6 +155,61 @@ def cmd_start(m):
 def back_to_menu(m):
     active_games.pop(m.from_user.id, None); u = get_user(m.from_user.id)
     bot.send_message(m.chat.id, f"🏠 Главное меню\n💵 Баланс: **{u['balance']}** токенов", parse_mode="Markdown", reply_markup=main_menu_kb())
+@bot.message_handler(func=lambda m: m.text == "🏆 Топ")
+def show_top(m):
+    res = supabase.table("users").select("user_id, balance, status").order("balance", desc=True).limit(10).execute()
+    if not res.data:
+        return bot.send_message(m.chat.id, "🏆 Список лидеров пока пуст!")
+    lines = ["🏆 **ТОП-10 БОГАЧЕЙ КАЗИНО**\n"]
+    medals = ["🥇", "🥈", "🥉"]
+    for i, row in enumerate(res.data):
+        place = medals[i] if i < 3 else f"**{i + 1}.**"
+        lines.append(f"{place} {row['status']} (`{row['user_id']}`) — **{row['balance']}** 💰")
+    bot.send_message(m.chat.id, "\n".join(lines), parse_mode="Markdown", reply_markup=main_menu_kb())
+
+@bot.message_handler(commands=["pay"])
+def pay_user(m):
+    parts = m.text.split()
+    if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
+        return bot.send_message(m.chat.id, "💸 Формат: `/pay ID_ИГРОКА СУММА`", parse_mode="Markdown")
+    target_id, amount, sender_id = parts[1], int(parts[2]), str(m.from_user.id)
+    if target_id == sender_id or amount <= 0:
+        return bot.send_message(m.chat.id, "❌ Неверная сумма или получатель!")
+    sender = get_user(sender_id)
+    if sender["balance"] < amount:
+        return bot.send_message(m.chat.id, f"❌ Недостаточно средств! Баланс: **{sender['balance']}** 💰", parse_mode="Markdown")
+    check = supabase.table("users").select("user_id").eq("user_id", target_id).execute()
+    if not check.data:
+        return bot.send_message(m.chat.id, "❌ Игрок с таким ID не найден!")
+    target = get_user(target_id)
+    sender["balance"] -= amount
+    target["balance"] += amount
+    update_user(sender_id, sender)
+    update_user(target_id, target)
+    bot.send_message(m.chat.id, f"✅ Переведено **{amount}** 💰 игроку `{target_id}`!", parse_mode="Markdown")
+    try:
+        bot.send_message(int(target_id), f"💸 Вам пришёл перевод **+{amount}** 💰 от `{sender_id}`!", parse_mode="Markdown")
+    except Exception:
+        pass
+
+@bot.message_handler(commands=["newpromo"])
+def create_promo(m):
+    if m.from_user.id != ADMIN_ID:
+        return
+    parts = m.text.split()
+    if len(parts) != 4 or not parts[2].isdigit() or not parts[3].isdigit():
+        return bot.send_message(m.chat.id, "Формат: `/newpromo КОД НАГРАДА АКТИВАЦИЙ`", parse_mode="Markdown")
+    code, reward, uses = parts[1].upper(), int(parts[2]), int(parts[3])
+    supabase.table("promos").upsert({"code": code, "reward": reward, "uses_left": uses}).execute()
+    bot.send_message(m.chat.id, f"🎟️ Промокод **`{code}`** создан! Награда: **{reward}** 💰 (активаций: **{uses}**)", parse_mode="Markdown")
+
+@bot.message_handler(func=lambda m: m.text == "🎟️ Промокод")
+def ask_promo(m):
+    active_games[m.from_user.id] = {"game": "promo", "step": "enter_promo"}
+    kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    kb.row("🔙 В меню")
+    bot.send_message(m.chat.id, "🎟️ Введите промокод:", reply_markup=kb)
+
 
 @bot.message_handler(func=lambda m: m.text == "💵 Баланс")
 def check_balance(m):
@@ -333,7 +390,19 @@ def handle_steps(m):
     if uid not in active_games: return bot.send_message(m.chat.id, "🤔 Пользуйся кнопками меню:", reply_markup=main_menu_kb())
     st = active_games[uid]; game = st["game"]
 
-    if st["step"] == "bet":
+        if st["step"] == "enter_promo":
+        active_games.pop(uid, None)
+        code = m.text.strip().upper()
+        res = supabase.table("promos").select("*").eq("code", code).execute()
+        if not res.data or res.data[0]["uses_left"] <= 0:
+            return bot.send_message(m.chat.id, "❌ Промокод не найден или закончился!", reply_markup=main_menu_kb())
+        promo = res.data[0]
+        u["balance"] += promo["reward"]
+        update_user(uid, u)
+        supabase.table("promos").update({"uses_left": promo["uses_left"] - 1}).eq("code", code).execute()
+        return bot.send_message(m.chat.id, f"🎉 Промокод **`{code}`** активирован! **+{promo['reward']}** 💰", parse_mode="Markdown", reply_markup=main_menu_kb())
+
+if st["step"] == "bet":
         if not m.text.isdigit(): return bot.send_message(m.chat.id, "⚠️ Введи ставку цифрами!")
         bet = int(m.text)
         if bet <= 0 or bet > u["balance"]: return bot.send_message(m.chat.id, f"❌ Неверная ставка! Баланс: {u['balance']}")
