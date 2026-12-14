@@ -830,7 +830,7 @@ def handle_case_buy_action(c):
         active_games[c.from_user.id] = {"game": "case_custom", "step": "case_qty", "mode": sub_mode, "case_key": keys[idx]}
         bot.answer_callback_query(c.id)
         action_name = "открыть сразу" if sub_mode == "now" else "положить в инвентарь"
-        return bot.send_message(c.message.chat.id, f"✍️ Сколько **{case['name']}** вы хотите **{action_name}**? (Введите число от **1 до 500**):", parse_mode="Markdown")
+        return bot.send_message(c.message.chat.id, f"✍️ Сколько **{case['name']}** вы хотите **{action_name}**? (Введите число от **1 до 5000**):", parse_mode="Markdown")
 
     mode, idx = parts[1], int(parts[2])
     qty = int(parts[3]) if len(parts) > 3 else 1
@@ -1000,8 +1000,8 @@ def handle_steps(m):
   game = st["game"]
   if st["step"] == "case_qty":
     active_games.pop(uid, None)
-    if not m.text.isdigit() or not (1 <= int(m.text) <= 500):
-      return bot.send_message(m.chat.id, "⚠️ Введите число от **1 до 500**!", parse_mode="Markdown", reply_markup=cases_kb())
+    if not m.text.isdigit() or not (1 <= int(m.text) <= 5000):
+      return bot.send_message(m.chat.id, "⚠️ Введите число от **1 до 5000**!", parse_mode="Markdown", reply_markup=cases_kb())
     qty = int(m.text)
     all_c = dict(CASES); all_c.update(EVENT_CASES)
     case = all_c.get(st["case_key"])
