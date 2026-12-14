@@ -17,7 +17,7 @@ threading.Thread(target=lambda: HTTPServer(("0.0.0.0", int(os.environ.get("PORT"
 
 TOKEN = "9119610486:AAF82yXAZuQ9ZstQgfJCXgQ7QXyDhldxOgQ"
 ADMIN_ID = 6962796379
-SUPABASE_URL = "https://supabase.co"
+SUPABASE_URL = "https://usfmwxlewlanosvtosrp.supabase.co"
 SUPABASE_KEY = "sb_publishable_hR7Rh4NzpzKVoM-3HApD3Q_thaTiAgy"
 
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
