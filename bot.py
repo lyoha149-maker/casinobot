@@ -235,6 +235,8 @@ def user_tag(uid):
     u = get_user(uid)
     uname = u.get("username", "")
     return f"@{uname.replace('_', '\\_')}" if uname else "Игрок без @username"
+def fmt_num(n):
+    return f"{int(n):,}".replace(",", " ")
 
 def main_menu_kb():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
@@ -325,14 +327,16 @@ def cmd_start(m):
         f"• ⚖️ **Ребаланс игр и фармилки** — честные шансы в «🎯 Границах x25», защита от багов и сбалансированный дроп из кейсов.\n"
         f"• 🎒 **Инвентарь кейсов** — копи кейсы, открывай пачками и лови редкие статусы.\n\n"
         f"🏅 Твой статус: **{u['status']}**\n"
-        f"💵 Твой баланс: **{u['balance']}** токенов"
+        f"💵 Твой баланс: **{fmt_num(u['balance'])}** токенов"
+
     )
     bot.send_message(m.chat.id, text, parse_mode="Markdown", reply_markup=main_menu_kb())
 
 @bot.message_handler(func=lambda m: m.text == "🔙 В меню")
 def back_to_menu(m):
     active_games.pop(m.from_user.id, None); u = get_user(m.from_user.id)
-    bot.send_message(m.chat.id, f"🏠 Главное меню\n💵 Баланс: **{u['balance']}** токенов", parse_mode="Markdown", reply_markup=main_menu_kb())
+    bot.send_message(m.chat.id, f"🏠 Главное меню\n💵 Баланс: **{fmt_num(u['balance'])}** токенов", parse_mode="Markdown", reply_markup=main_menu_kb())
+
 
 @bot.message_handler(func=lambda m: m.text == "🏆 Топ")
 def show_top(m):
@@ -348,7 +352,8 @@ def show_top(m):
             place = medals[i] if i < 3 else f"**{i + 1}.**"
             safe_uname = row["username"].replace("_", "\\_") if row.get("username") else ""
             name = f"@{safe_uname}" if safe_uname else "Без юзернейма"
-            lines.append(f"{place} {row['status']} ({name}) — **{row['balance']}** 💰")
+            lines.append(f"{place} {row['status']} ({name}) — **{fmt_num(row['balance'])}** 💰")
+
         top_cache["text"] = "\n".join(lines)
         top_cache["time"] = now
     bot.send_message(m.chat.id, top_cache["text"], parse_mode="Markdown", reply_markup=main_menu_kb())
@@ -749,8 +754,8 @@ def check_balance(m):
         m.chat.id,
         f"👤 **Ваш профиль**\n"
         f"🏅 Активный статус: **{u['status']}**\n"
-        f"💵 Баланс: **{u['balance']}** токенов\n"
-        f"⛏️ Клик: **+{u['a']}**\n"
+        f"💵 Баланс: **{fmt_num(u['balance'])}** токенов\n"
+        f"⛏️ Клик: **+{fmt_num(u['a'])}**\n"
         f"📦 Кейсы в инвентаре: **{cases_txt}**\n"
         f"👤 Юзернейм: {user_tag(m.from_user.id)}",
         parse_mode="Markdown",
@@ -837,21 +842,22 @@ def open_cases_bulk(u, case, qty):
                 new_sts.append(won["value"])
     res_lines = [f"🎉 **{case['name']} ×{qty} открыты!**\n"]
     if tot_coins > 0:
-        res_lines.append(f"💰 Всего токенов: **+{tot_coins}**")
+        res_lines.append(f"💰 Всего токенов: **+{fmt_num(tot_coins)}**")
     if tot_click > 0:
-        res_lines.append(f"⛏️ Буст клика: **+{tot_click}**")
+        res_lines.append(f"⛏️ Буст клика: **+{fmt_num(tot_click)}**")
     if new_sts:
         res_lines.append(f"👑 Новые статусы: **{', '.join(new_sts)}**")
     if dup_cnt > 0:
         res_lines.append(f"♻️ Дубликаты статусов ({dup_cnt} шт.) переведены в токены")
-    res_lines.append(f"\n🏅 Статус: **{u['status']}** | ⛏️ Клик: **+{u['a']}**\n💵 Баланс: **{u['balance']}** токенов")
+    res_lines.append(f"\n🏅 Статус: **{u['status']}** | ⛏️ Клик: **+{fmt_num(u['a'])}**\n💵 Баланс: **{fmt_num(u['balance'])}** токенов")
+
     return "\n".join(res_lines)
 
 @bot.message_handler(func=lambda m: m.text == "📦 Кейсы")
 def open_cases_menu(m):
     u = get_user(m.from_user)
     ev_txt = f"\n\n🌌 **ИВЕНТ АКТИВЕН!** До конца: **{event_time_left()}**\nУспей выбить статус **🌌 Ошибка Матрицы** (шанс 0.01%)!" if is_event_active() else ""
-    bot.send_message(m.chat.id, f"📦 **Кейсы с наградами**\n💵 Баланс: **{u['balance']}** токенов{ev_txt}\n\nВыберите кейс:", parse_mode="Markdown", reply_markup=cases_kb())
+    bot.send_message(m.chat.id, f"📦 **Кейсы с наградами**\n💵 Баланс: **{fmt_num(u['balance'])}** токенов{ev_txt}\n\nВыберите кейс:", parse_mode="Markdown", reply_markup=cases_kb())
 
 @bot.callback_query_handler(func=lambda c: c.data == "inv_cases" or c.data.startswith("inv_open_"))
 def handle_inv_cases(c):
@@ -946,7 +952,7 @@ def handle_case_buy_action(c):
         active_games[c.from_user.id] = {"game": "case_custom", "step": "case_qty", "mode": sub_mode, "case_key": keys[idx]}
         bot.answer_callback_query(c.id)
         action_name = "открыть сразу" if sub_mode == "now" else "положить в инвентарь"
-        return bot.send_message(c.message.chat.id, f"✍️ Сколько **{case['name']}** вы хотите **{action_name}**? (Введите число от **1 до 5000**):", parse_mode="Markdown")
+        return bot.send_message(c.message.chat.id, f"✍️ Сколько **{case['name']}** вы хотите **{action_name}**? (Введите число от **1 до 1000**):", parse_mode="Markdown")
 
     mode, idx = parts[1], int(parts[2])
     qty = int(parts[3]) if len(parts) > 3 else 1
@@ -991,7 +997,7 @@ click_counts = {}
 @bot.message_handler(func=lambda m: m.text == "⛏️ Фармилка")
 def open_farm(m):
     u = get_user(m.from_user.id)
-    bot.send_message(m.chat.id, f"⛏️ **Фармилка**\n💵 Баланс: **{u['balance']}** токенов\n⚡ Доход за клик: **+{u['a']}**", parse_mode="Markdown", reply_markup=farm_kb())
+    bot.send_message(m.chat.id, f"⛏️ **Фармилка**\n💵 Баланс: **{fmt_num(u['balance'])}** токенов\n⚡ Доход за клик: **+{fmt_num(u['a'])}**", parse_mode="Markdown", reply_markup=farm_kb())
 
 @bot.message_handler(func=lambda m: m.text == "💰 Кликать")
 def farm_click(m):
@@ -1002,19 +1008,19 @@ def farm_click(m):
     click_counts[uid] = click_counts.get(uid, 0) + 1
     if click_counts[uid] % 5 == 0 or u["balance"] >= INFLATION_TRIGGER:
         update_user(uid, u)
-    bot.send_message(m.chat.id, f"💰 **+{u['a']}** токенов! (Баланс: **{u['balance']}**)", parse_mode="Markdown", reply_markup=farm_kb())
+    bot.send_message(m.chat.id, f"💰 **+{fmt_num(u['a'])}** токенов! (Баланс: **{fmt_num(u['balance'])}**)", parse_mode="Markdown", reply_markup=farm_kb())
 
 @bot.message_handler(func=lambda m: m.text == "⬆️ Улучшить фармилку")
 def farm_upgrade(m):
     u = get_user(m.from_user.id)
     if u["balance"] < u["cost"]:
-        return bot.send_message(m.chat.id, f"❌ Не хватает токенов! Нужно **{u['cost']}**, у тебя **{u['balance']}**.", parse_mode="Markdown", reply_markup=farm_kb())
+        return bot.send_message(m.chat.id, f"❌ Не хватает токенов! Нужно **{fmt_num(u['cost'])}**, у тебя **{fmt_num(u['balance'])}**.", parse_mode="Markdown", reply_markup=farm_kb())
     u["balance"] -= u["cost"]
     gain = max(2, int(u["a"] * 0.20))
     u["a"] = 5 if u["a"] == 1 else u["a"] + gain
     u["cost"] = int(round((u["cost"] * 1.8) / 50.0) * 50)
     update_user(m.from_user.id, u)
-    bot.send_message(m.chat.id, f"✅ Фармилка улучшена!\n⚡ Новый доход: **+{u['a']}** за клик\n⬆️ Следующее улучшение: **{u['cost']}** токенов\n💵 Баланс: **{u['balance']}**", parse_mode="Markdown", reply_markup=farm_kb())
+    bot.send_message(m.chat.id, f"✅ Фармилка улучшена!\n⚡ Новый доход: **+{fmt_num(u['a'])}** за клик\n⬆️ Следующее улучшение: **{fmt_num(u['cost'])}** токенов\n💵 Баланс: **{fmt_num(u['balance'])}**", parse_mode="Markdown", reply_markup=farm_kb())
 
 @bot.message_handler(func=lambda m: m.text == "🎁 Бонус")
 def daily_bonus(m):
@@ -1100,7 +1106,7 @@ def handle_mines_cb(c):
 def open_casino(m):
     active_games.pop(m.from_user.id, None)
     u = get_user(m.from_user.id)
-    bot.send_message(m.chat.id, f"🎰 Казино | Баланс: **{u['balance']}** токенов\nВыберите игру:", parse_mode="Markdown", reply_markup=casino_kb())
+    bot.send_message(m.chat.id, f"🎰 Казино | Баланс: **{fmt_num(u['balance'])}** токенов\nВыберите игру:", parse_mode="Markdown", reply_markup=casino_kb())
 
 @bot.message_handler(func=lambda m: m.text in ("🎯 Границы x25", "💣 Сапёр", "🎲 Кости", "🎡 Рулетка") or (m.text and m.text.startswith("🔄 Сыграть снова: ")))
 def select_game(m):
@@ -1114,7 +1120,7 @@ def select_game(m):
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
     kb.row(str(u["balance"]))
     kb.row("🔙 В меню")
-    bot.send_message(m.chat.id, f"🎮 **{game_name}** | Баланс: **{u['balance']}**\nВведите ставку:", parse_mode="Markdown", reply_markup=kb)
+    bot.send_message(m.chat.id, f"🎮 **{game_name}** | Баланс: **{fmt_num(u['balance'])}**\nВведите ставку:", parse_mode="Markdown", reply_markup=kb)
 @bot.message_handler(func=lambda m: True)
 def handle_steps(m):
     with db_lock:
@@ -1127,8 +1133,8 @@ def handle_steps(m):
 
         if st["step"] == "case_qty":
             active_games.pop(uid, None)
-            if not m.text.isdigit() or not (1 <= int(m.text) <= 5000):
-                return bot.send_message(m.chat.id, "⚠️ Введите число от **1 до 5000**!", parse_mode="Markdown", reply_markup=cases_kb())
+            if not m.text.isdigit() or not (1 <= int(m.text) <= 1000):
+                return bot.send_message(m.chat.id, "⚠️ Введите число от **1 до 1000**!", parse_mode="Markdown", reply_markup=cases_kb())
             qty = int(m.text)
             all_c = dict(CASES)
             all_c.update(EVENT_CASES)
