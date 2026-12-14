@@ -831,7 +831,7 @@ def handle_steps(m):
   st = active_games[uid]
   game = st["game"]
 
-    if st["step"] == "enter_trade_id":
+  if st["step"] == "enter_trade_id":
     active_games.pop(uid, None)
     sender_id = str(uid)
     target_id = find_target_id(m.text)
