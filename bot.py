@@ -801,6 +801,178 @@ def cmd_event(m):
         return bot.send_message(m.chat.id, "🛑 Ивент остановлен!", reply_markup=main_menu_kb())
     event_end_ts = time.time() + days * 86400
     bot.send_message(m.chat.id, f"🎉 **Ивент запущен на {days} дн.!**\nВ меню 📦 Кейсы появился **🌌 Ивент-кейс Матрицы — 500** с шансом **0.01%** на статус **🌌 Ошибка Матрицы**!", parse_mode="Markdown", reply_markup=main_menu_kb())
+def open_cases_bulk(u, case, qty):
+    tot_coins, tot_click, new_sts, dup_cnt = 0, 0, [], 0
+    weights = [r["weight"] for r in case["rewards"]]
+    for _ in range(qty):
+        won = random.choices(case["rewards"], weights=weights, k=1)[0]
+        if won["type"] == "coins":
+            u["balance"] += won["value"]
+            tot_coins += won["value"]
+        elif won["type"] == "click":
+            u["a"] += won["value"]
+            tot_click += won["value"]
+        elif won["type"] == "status":
+            if won["value"] in u["owned_statuses"]:
+                comp = int(case["price"] * 1.5)
+                u["balance"] += comp
+                tot_coins += comp
+                dup_cnt += 1
+            else:
+                u["owned_statuses"].append(won["value"])
+                u["status"] = won["value"]
+                new_sts.append(won["value"])
+    res_lines = [f"🎉 **{case['name']} ×{qty} открыты!**\n"]
+    if tot_coins > 0:
+        res_lines.append(f"💰 Всего токенов: **+{tot_coins}**")
+    if tot_click > 0:
+        res_lines.append(f"⛏️ Буст клика: **+{tot_click}**")
+    if new_sts:
+        res_lines.append(f"👑 Новые статусы: **{', '.join(new_sts)}**")
+    if dup_cnt > 0:
+        res_lines.append(f"♻️ Дубликаты статусов ({dup_cnt} шт.) переведены в токены")
+    res_lines.append(f"\n🏅 Статус: **{u['status']}** | ⛏️ Клик: **+{u['a']}**\n💵 Баланс: **{u['balance']}** токенов")
+    return "\n".join(res_lines)
+
+@bot.message_handler(func=lambda m: m.text == "📦 Кейсы")
+def open_cases_menu(m):
+    u = get_user(m.from_user)
+    ev_txt = f"\n\n🌌 **ИВЕНТ АКТИВЕН!** До конца: **{event_time_left()}**\nУспей выбить статус **🌌 Ошибка Матрицы** (шанс 0.01%)!" if is_event_active() else ""
+    bot.send_message(m.chat.id, f"📦 **Кейсы с наградами**\n💵 Баланс: **{u['balance']}** токенов{ev_txt}\n\nВыберите кейс:", parse_mode="Markdown", reply_markup=cases_kb())
+
+@bot.callback_query_handler(func=lambda c: c.data == "inv_cases" or c.data.startswith("inv_open_"))
+def handle_inv_cases(c):
+    u = get_user(c.from_user)
+    all_cases = dict(CASES)
+    all_cases.update(EVENT_CASES)
+    keys = list(all_cases.keys())
+    if c.data.startswith("inv_open_"):
+        parts = c.data.split("_")
+        idx = int(parts[2])
+        mode = parts[3] if len(parts) > 3 else "1"
+        if 0 <= idx < len(keys):
+            case = all_cases[keys[idx]]
+            cname = case["name"]
+            avail = u["owned_cases"].get(cname, 0)
+            if avail <= 0:
+                return bot.answer_callback_query(c.id, "❌ Такого кейса нет в инвентаре!", show_alert=True)
+            qty = avail if mode == "all" else 1
+            u["owned_cases"][cname] -= qty
+            if u["owned_cases"][cname] <= 0:
+                del u["owned_cases"][cname]
+            if qty == 1:
+                won, extra = run_case_reward(u, case)
+                update_user(c.from_user.id, u)
+                bot.answer_callback_query(c.id, "🎉 Кейс открыт!")
+                return bot.edit_message_text(
+                    f"🎉 **{cname} открыт из инвентаря!**\n"
+                    f"🎁 Выпало: **{won['label']}**{extra}\n\n"
+                    f"🏅 Статус: **{u['status']}**\n"
+                    f"⛏️ Клик: **+{u['a']}**\n"
+                    f"💵 Баланс: **{u['balance']}** токенов",
+                    c.message.chat.id, c.message.message_id, parse_mode="Markdown"
+                )
+            txt = open_cases_bulk(u, case, qty)
+            update_user(c.from_user.id, u)
+            bot.answer_callback_query(c.id, f"🎉 Открыто ×{qty}!")
+            return bot.edit_message_text(txt, c.message.chat.id, c.message.message_id, parse_mode="Markdown")
+    kb = types.InlineKeyboardMarkup()
+    for i, k in enumerate(keys):
+        cname = all_cases[k]["name"]
+        cnt = u["owned_cases"].get(cname, 0)
+        if cnt > 0:
+            if cnt > 1:
+                kb.row(
+                    types.InlineKeyboardButton(f"Открыть {cname} (1 шт.)", callback_data=f"inv_open_{i}_1"),
+                    types.InlineKeyboardButton(f"💥 Все ×{cnt}", callback_data=f"inv_open_{i}_all")
+                )
+            else:
+                kb.add(types.InlineKeyboardButton(f"Открыть {cname} (×1)", callback_data=f"inv_open_{i}_1"))
+    bot.answer_callback_query(c.id)
+    bot.edit_message_text("📦 **Выберите кейс из инвентаря для открытия:**", c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=kb)
+@bot.message_handler(func=lambda m: m.text and any(m.text.startswith(v["name"]) for v in get_active_cases().values()))
+def choose_case_action(m):
+    active_c = get_active_cases()
+    key = next(k for k, v in active_c.items() if m.text.startswith(v["name"]))
+    u = get_user(m.from_user)
+    case = active_c[key]
+    if u["balance"] < case["price"]:
+        return bot.send_message(m.chat.id, f"❌ Не хватает токенов! Нужно **{case['price']}**.", parse_mode="Markdown", reply_markup=cases_kb())
+    idx = list(active_c.keys()).index(key)
+    kb = types.InlineKeyboardMarkup()
+    kb.row(
+        types.InlineKeyboardButton("🎉 ×1", callback_data=f"cact_now_{idx}_1"),
+        types.InlineKeyboardButton("🎉 ×5", callback_data=f"cact_now_{idx}_5"),
+        types.InlineKeyboardButton("🎉 ×10", callback_data=f"cact_now_{idx}_10"),
+        types.InlineKeyboardButton("🎉 ×100", callback_data=f"cact_now_{idx}_100")
+    )
+    kb.row(
+        types.InlineKeyboardButton("✍️ Открыть своё число", callback_data=f"cact_custom_now_{idx}")
+    )
+    kb.row(
+        types.InlineKeyboardButton("🎒 В инв. ×1", callback_data=f"cact_inv_{idx}_1"),
+        types.InlineKeyboardButton("🎒 ×5", callback_data=f"cact_inv_{idx}_5"),
+        types.InlineKeyboardButton("🎒 ×10", callback_data=f"cact_inv_{idx}_10"),
+        types.InlineKeyboardButton("🎒 ×100", callback_data=f"cact_inv_{idx}_100")
+    )
+    kb.row(
+        types.InlineKeyboardButton("✍️ В инвентарь своё число", callback_data=f"cact_custom_inv_{idx}")
+    )
+    bot.send_message(m.chat.id, f"**{case['name']}** (цена за 1 шт: **{case['price']}** 💰)\nВыберите количество и действие:", parse_mode="Markdown", reply_markup=kb)
+
+@bot.callback_query_handler(func=lambda c: c.data.startswith("cact_"))
+def handle_case_buy_action(c):
+    parts = c.data.split("_")
+    active_c = get_active_cases()
+    keys = list(active_c.keys())
+    if parts[1] == "custom":
+        sub_mode, idx = parts[2], int(parts[3])
+        if not (0 <= idx < len(keys)):
+            return bot.answer_callback_query(c.id)
+        case = active_c[keys[idx]]
+        active_games[c.from_user.id] = {"game": "case_custom", "step": "case_qty", "mode": sub_mode, "case_key": keys[idx]}
+        bot.answer_callback_query(c.id)
+        action_name = "открыть сразу" if sub_mode == "now" else "положить в инвентарь"
+        return bot.send_message(c.message.chat.id, f"✍️ Сколько **{case['name']}** вы хотите **{action_name}**? (Введите число от **1 до 5000**):", parse_mode="Markdown")
+
+    mode, idx = parts[1], int(parts[2])
+    qty = int(parts[3]) if len(parts) > 3 else 1
+    if not (0 <= idx < len(keys)):
+        return bot.answer_callback_query(c.id)
+    case = active_c[keys[idx]]
+    u = get_user(c.from_user)
+    total_price = case["price"] * qty
+    if u["balance"] < total_price:
+        return bot.answer_callback_query(c.id, f"❌ Не хватает токенов! Нужно {total_price}", show_alert=True)
+    u["balance"] -= total_price
+    if mode == "inv":
+        cname = case["name"]
+        u["owned_cases"][cname] = u["owned_cases"].get(cname, 0) + qty
+        update_user(c.from_user.id, u)
+        bot.answer_callback_query(c.id, f"🎒 Добавлено ×{qty} в инвентарь!")
+        return bot.edit_message_text(
+            f"🎒 **{case['name']} (×{qty})** добавлен в инвентарь! (Теперь у вас: **×{u['owned_cases'][cname]}**)\n"
+            f"Его можно передать через **🤝 Трейд** или открыть в профиле (**💵 Баланс**).",
+            c.message.chat.id, c.message.message_id, parse_mode="Markdown"
+        )
+    bot.answer_callback_query(c.id, f"⏳ Открываем ×{qty}...")
+    if qty == 1:
+        bot.edit_message_text(f"⏳ Открываем **{case['name']}**...", c.message.chat.id, c.message.message_id, parse_mode="Markdown")
+        time.sleep(0.8)
+        won, extra = run_case_reward(u, case)
+        update_user(c.from_user.id, u)
+        return bot.edit_message_text(
+            f"🎉 **{case['name']} открыт!**\n"
+            f"🎁 Выпало: **{won['label']}**{extra}\n\n"
+            f"🏅 Статус: **{u['status']}**\n"
+            f"⛏️ Клик: **+{u['a']}**\n"
+            f"💵 Баланс: **{u['balance']}** токенов",
+            c.message.chat.id, c.message.message_id, parse_mode="Markdown"
+        )
+    txt = open_cases_bulk(u, case, qty)
+    update_user(c.from_user.id, u)
+    bot.edit_message_text(txt, c.message.chat.id, c.message.message_id, parse_mode="Markdown")
+
 click_counts = {}
 
 @bot.message_handler(func=lambda m: m.text == "⛏️ Фармилка")
