@@ -128,44 +128,17 @@ top_cache = {"time": 0, "text": ""}
 INFLATION_TRIGGER = 100_000_000
 SAFE_BALANCE = 50_000
 INFLATION_DIVISOR = 10
-crisis_running = False
 
-def run_auto_crisis(trigger_uid):
-    global crisis_running
-    try:
-        res = supabase.table("users").select("user_id, balance, a, cost").execute()
-        with db_lock:
-            for r in res.data:
-                uid = str(r["user_id"])
-                cur = user_cache.get(uid, r)
-                bal, clk, cst = cur["balance"], cur["a"], cur["cost"]
-                changed = False
-                if bal > SAFE_BALANCE:
-                    bal = SAFE_BALANCE + (bal - SAFE_BALANCE) // INFLATION_DIVISOR
-                    changed = True
-                if clk > 500:
-                    clk = 500 + (clk - 500) // 5
-                    cst = max(150, int(round((cst / 5) / 50.0) * 50))
-                    changed = True
-                if changed:
-                    if uid in user_cache:
-                        user_cache[uid].update({"balance": bal, "a": clk, "cost": cst})
-                    supabase.table("users").update({"balance": bal, "a": clk, "cost": cst}).eq("user_id", uid).execute()
+def apply_personal_crisis(u):
+    if u["balance"] >= INFLATION_TRIGGER:
+        u["balance"] = SAFE_BALANCE + (u["balance"] - SAFE_BALANCE) // INFLATION_DIVISOR
+        if u["a"] > 500:
+            u["a"] = 500 + (u["a"] - 500) // 5
+            u["cost"] = max(150, int(round((u["cost"] / 5) / 50.0) * 50))
         top_cache["time"] = 0
-        msg = (
-            f"📉 **ЭКОНОМИЧЕСКИЙ КРИЗИС (ДЕНОМИНАЦИЯ)!**\n\n"
-            f"Игрок {user_tag(trigger_uid)} достиг **{INFLATION_TRIGGER:,}** 💰 и перегрел рынок!\n"
-            f"• Сбережения свыше **{SAFE_BALANCE:,}** 💰 урезаны в **{INFLATION_DIVISOR} раз**.\n"
-            f"• Вклады до **{SAFE_BALANCE:,}** 💰 не пострадали!"
-        ).replace(",", " ")
-        for r in res.data:
-            try:
-                bot.send_message(int(r["user_id"]), msg, parse_mode="Markdown")
-                time.sleep(0.04)
-            except Exception:
-                pass
-    finally:
-        crisis_running = False
+
+
+
 def sync_username(user_obj, u):
     if hasattr(user_obj, "username"):
         uname = user_obj.username.lower() if user_obj.username else ""
@@ -213,6 +186,7 @@ def get_user(user_id_or_obj):
 def update_user(user_id, u):
     uid = str(user_id)
     with db_lock:
+        apply_personal_crisis(u)
         user_cache[uid] = u
         data = {
             "balance": u["balance"],
@@ -225,11 +199,8 @@ def update_user(user_id, u):
             "username": u.get("username", "")
         }
     threading.Thread(target=lambda d=data, i=uid: supabase.table("users").update(d).eq("user_id", i).execute(), daemon=True).start()
-    global crisis_running
-    if u["balance"] >= INFLATION_TRIGGER and not crisis_running:
-        crisis_running = True
-        threading.Thread(target=run_auto_crisis, args=(uid,), daemon=True).start()
 
+   
 def find_target_id(query):
     q = query.strip().lstrip("@").lower()
     if not q:
