@@ -61,7 +61,7 @@ CASES = {
 }
 
 user_cache = {}
-db_lock = threading.Lock()
+db_lock = threading.RLock()
 
 def sync_username(user_obj, u):
     if hasattr(user_obj, "username"):
