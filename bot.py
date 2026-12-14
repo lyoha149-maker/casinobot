@@ -682,8 +682,9 @@ def farm_upgrade(m):
     if u["balance"] < u["cost"]:
         return bot.send_message(m.chat.id, f"❌ Не хватает токенов! Нужно **{u['cost']}**, у тебя **{u['balance']}**.", parse_mode="Markdown", reply_markup=farm_kb())
     u["balance"] -= u["cost"]
-    u["a"] = 10 if u["a"] == 1 else u["a"] + 20
-    u["cost"] = int(round((u["cost"] * 2.5) / 50.0) * 50)
+    gain = max(15, int(u["a"] * 0.35))
+    u["a"] = 10 if u["a"] == 1 else u["a"] + gain
+    u["cost"] = int(round((u["cost"] * 1.7) / 50.0) * 50)
     update_user(m.from_user.id, u)
     bot.send_message(m.chat.id, f"✅ Фармилка улучшена!\n⚡ Новый доход: **+{u['a']}** за клик\n⬆️ Следующее улучшение: **{u['cost']}** токенов\n💵 Баланс: **{u['balance']}**", parse_mode="Markdown", reply_markup=farm_kb())
 
