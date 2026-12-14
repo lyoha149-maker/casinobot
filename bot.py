@@ -15,13 +15,13 @@ class KeepAliveHandler(BaseHTTPRequestHandler):
 
 threading.Thread(target=lambda: HTTPServer(("0.0.0.0", int(os.environ.get("PORT", 8080))), KeepAliveHandler).serve_forever(), daemon=True).start()
 
-TOKEN = "9119610486:AAF82yXAZuQ9ZstQgfJCXgQ7QXyDhldxOgQ"
+TOKEN = "9119610486:AAGmG6daQb5LO8JNLjTME4Ji3b1z9_Pmz3U"
 ADMIN_ID = 6962796379
 SUPABASE_URL = "https://usfmwxlewlanosvtosrp.supabase.co"
 SUPABASE_KEY = "sb_publishable_hR7Rh4NzpzKVoM-3HApD3Q_thaTiAgy"
 
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
-bot = telebot.TeleBot(TOKEN)
+bot = telebot.TeleBot(TOKEN, num_threads=16)
 active_games = {}
 active_trades = {}
 
@@ -81,9 +81,12 @@ def main_menu_kb():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
     kb.row("⛏️ Фармилка", "🎰 Казино")
     kb.row("👑 Магазин", "📦 Кейсы")
-    kb.row("🏆 Топ", "🎟️ Промокод")
-    kb.row("🎁 Бонус", "💵 Баланс")
+    kb.row("🏆 Топ", "🤝 Трейд")
+    kb.row("🎟️ Промокод", "🎁 Бонус")
+    kb.row("💵 Баланс")
     return kb
+
+
 
 def shop_kb():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
@@ -168,17 +171,23 @@ def back_to_menu(m):
     active_games.pop(m.from_user.id, None); u = get_user(m.from_user.id)
     bot.send_message(m.chat.id, f"🏠 Главное меню\n💵 Баланс: **{u['balance']}** токенов", parse_mode="Markdown", reply_markup=main_menu_kb())
 
+top_cache = {"time": 0, "text": ""}
+
 @bot.message_handler(func=lambda m: m.text == "🏆 Топ")
 def show_top(m):
-    res = supabase.table("users").select("user_id, balance, status").order("balance", desc=True).limit(10).execute()
-    if not res.data:
-        return bot.send_message(m.chat.id, "🏆 Список лидеров пока пуст!")
-    lines = ["🏆 **ТОП-10 БОГАЧЕЙ КАЗИНО**\n"]
-    medals = ["🥇", "🥈", "🥉"]
-    for i, row in enumerate(res.data):
-        place = medals[i] if i < 3 else f"**{i + 1}.**"
-        lines.append(f"{place} {row['status']} (`{row['user_id']}`) — **{row['balance']}** 💰")
-    bot.send_message(m.chat.id, "\n".join(lines), parse_mode="Markdown", reply_markup=main_menu_kb())
+    now = time.time()
+    if now - top_cache["time"] > 15 or not top_cache["text"]:
+        res = supabase.table("users").select("user_id, balance, status").order("balance", desc=True).limit(10).execute()
+        if not res.data:
+            return bot.send_message(m.chat.id, "🏆 Список лидеров пока пуст!")
+        lines = ["🏆 **ТОП-10 БОГАЧЕЙ КАЗИНО**\n"]
+        medals = ["🥇", "🥈", "🥉"]
+        for i, row in enumerate(res.data):
+            place = medals[i] if i < 3 else f"**{i + 1}.**"
+            lines.append(f"{place} {row['status']} (`{row['user_id']}`) — **{row['balance']}** 💰")
+        top_cache["text"] = "\n".join(lines)
+        top_cache["time"] = now
+    bot.send_message(m.chat.id, top_cache["text"], parse_mode="Markdown", reply_markup=main_menu_kb())
 
 @bot.message_handler(commands=["pay"])
 def pay_user(m):
@@ -234,6 +243,12 @@ def trade_summary_text(tr):
         f"**Вы отдаёте:**\n{offer}\n\n"
         f"Выберите, что добавить в предложение:"
     )
+
+@bot.message_handler(func=lambda m: m.text == "🤝 Трейд")
+def ask_trade_id(m):
+    active_games[m.from_user.id] = {"game": "trade_init", "step": "enter_trade_id"}
+    kb = types.ReplyKeyboardMarkup(resize_keyboard=True); kb.row("🔙 В меню")
+    bot.send_message(m.chat.id, "🤝 Введите **ID игрока**, которому хотите предложить трейд (свой ID можно посмотреть в **💵 Баланс**):", parse_mode="Markdown", reply_markup=kb)
 
 @bot.message_handler(commands=["trade"])
 def cmd_trade(m):
@@ -549,6 +564,20 @@ def handle_steps(m):
         return bot.send_message(m.chat.id, "🤔 Пользуйся кнопками меню:", reply_markup=main_menu_kb())
     st = active_games[uid]
     game = st["game"]
+        if st["step"] == "enter_trade_id":
+        active_games.pop(uid, None)
+        target_id = m.text.strip()
+        sender_id = str(uid)
+        if not target_id.isdigit() or target_id == sender_id:
+            return bot.send_message(m.chat.id, "❌ Неверный ID игрока!", reply_markup=main_menu_kb())
+        if target_id not in user_cache:
+            check = supabase.table("users").select("user_id").eq("user_id", target_id).execute()
+            if not check.data:
+                return bot.send_message(m.chat.id, "❌ Игрок с таким ID не найден!", reply_markup=main_menu_kb())
+        tr = {"from_id": sender_id, "to_id": target_id, "coins": 0, "status": None, "click": 0, "locked": False}
+        active_trades[sender_id] = tr
+        bot.send_message(m.chat.id, "👇 Настройте предложение:", reply_markup=main_menu_kb())
+        return bot.send_message(m.chat.id, trade_summary_text(tr), parse_mode="Markdown", reply_markup=trade_setup_kb(sender_id))
 
     if st["step"] == "trade_coins":
         active_games.pop(uid, None)
