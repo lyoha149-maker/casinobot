@@ -169,6 +169,7 @@ def cases_kb():
     return kb
 
 
+
 def farm_kb():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
     kb.row("💰 Кликать")
