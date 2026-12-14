@@ -247,7 +247,8 @@ def show_top(m):
         medals = ["🥇", "🥈", "🥉"]
         for i, row in enumerate(res.data):
             place = medals[i] if i < 3 else f"**{i + 1}.**"
-            name = f"@{row['username']}" if row.get("username") else f"`{row['user_id']}`"
+            safe_uname = row["username"].replace("_", "\\_") if row.get("username") else ""
+            name = f"@{safe_uname}" if safe_uname else f"`{row['user_id']}`"
             lines.append(f"{place} {row['status']} ({name}) — **{row['balance']}** 💰")
         top_cache["text"] = "\n".join(lines)
         top_cache["time"] = now
@@ -275,8 +276,10 @@ def pay_user(m):
     target["balance"] += amount
     update_user(sender_id, sender)
     update_user(target_id, target)
-    t_label = f"@{target['username']}" if target.get("username") else f"`{target_id}`"
-    s_label = f"@{sender['username']}" if sender.get("username") else f"`{sender_id}`"
+    t_uname = target["username"].replace("_", "\\_") if target.get("username") else ""
+    s_uname = sender["username"].replace("_", "\\_") if sender.get("username") else ""
+    t_label = f"@{t_uname}" if t_uname else f"`{target_id}`"
+    s_label = f"@{s_uname}" if s_uname else f"`{sender_id}`"
     bot.send_message(m.chat.id, f"✅ Переведено **{amount}** 💰 игроку {t_label}!", parse_mode="Markdown")
     try:
         bot.send_message(int(target_id), f"💸 Вам пришёл перевод **+{amount}** 💰 от {s_label}!", parse_mode="Markdown")
