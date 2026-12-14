@@ -199,15 +199,6 @@ def shop_kb():
     kb.row("🔙 В меню")
     return kb
 
-def cases_kb():
-    kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
-    for k in CASES.keys():
-        kb.row(k)
-    kb.row("🔙 В меню")
-    return kb
-
-
-
 def farm_kb():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
     kb.row("💰 Кликать")
