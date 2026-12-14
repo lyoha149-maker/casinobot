@@ -138,6 +138,11 @@ def find_target_id(query):
                 return uid
     res = supabase.table("users").select("user_id").eq("username", q).execute()
     return str(res.data[0]["user_id"]) if res.data else None
+def user_tag(uid):
+    u = get_user(uid)
+    uname = u.get("username", "")
+    return f"@{uname.replace('_', '\\_')}" if uname else "Игрок без @username"
+
 
 def main_menu_kb():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
@@ -236,6 +241,9 @@ def back_to_menu(m):
 top_cache = {"time": 0, "text": ""}
 
 @bot.message_handler(func=lambda m: m.text == "🏆 Топ")
+top_cache = {"time": 0, "text": ""}
+
+@bot.message_handler(func=lambda m: m.text == "🏆 Топ")
 def show_top(m):
     get_user(m.from_user)
     now = time.time()
@@ -248,24 +256,23 @@ def show_top(m):
         for i, row in enumerate(res.data):
             place = medals[i] if i < 3 else f"**{i + 1}.**"
             safe_uname = row["username"].replace("_", "\\_") if row.get("username") else ""
-            name = f"@{safe_uname}" if safe_uname else f"`{row['user_id']}`"
+            name = f"@{safe_uname}" if safe_uname else "Без юзернейма"
             lines.append(f"{place} {row['status']} ({name}) — **{row['balance']}** 💰")
         top_cache["text"] = "\n".join(lines)
         top_cache["time"] = now
     bot.send_message(m.chat.id, top_cache["text"], parse_mode="Markdown", reply_markup=main_menu_kb())
-
 
 @bot.message_handler(commands=["pay"])
 def pay_user(m):
     get_user(m.from_user)
     parts = m.text.split()
     if len(parts) != 3 or not parts[2].isdigit():
-        return bot.send_message(m.chat.id, "💸 Формат: `/pay @username СУММА` или `/pay ID СУММА`", parse_mode="Markdown")
+        return bot.send_message(m.chat.id, "💸 Формат: `/pay @username СУММА`", parse_mode="Markdown")
     sender_id = str(m.from_user.id)
     target_id = find_target_id(parts[1])
     amount = int(parts[2])
     if not target_id:
-        return bot.send_message(m.chat.id, "❌ Игрок не найден! (Он должен хотя бы раз нажать /start в боте)")
+        return bot.send_message(m.chat.id, "❌ Игрок с таким @username не найден!")
     if target_id == sender_id or amount <= 0:
         return bot.send_message(m.chat.id, "❌ Неверная сумма или получатель!")
     sender = get_user(sender_id)
@@ -276,13 +283,9 @@ def pay_user(m):
     target["balance"] += amount
     update_user(sender_id, sender)
     update_user(target_id, target)
-    t_uname = target["username"].replace("_", "\\_") if target.get("username") else ""
-    s_uname = sender["username"].replace("_", "\\_") if sender.get("username") else ""
-    t_label = f"@{t_uname}" if t_uname else f"`{target_id}`"
-    s_label = f"@{s_uname}" if s_uname else f"`{sender_id}`"
-    bot.send_message(m.chat.id, f"✅ Переведено **{amount}** 💰 игроку {t_label}!", parse_mode="Markdown")
+    bot.send_message(m.chat.id, f"✅ Переведено **{amount}** 💰 игроку {user_tag(target_id)}!", parse_mode="Markdown")
     try:
-        bot.send_message(int(target_id), f"💸 Вам пришёл перевод **+{amount}** 💰 от {s_label}!", parse_mode="Markdown")
+        bot.send_message(int(target_id), f"💸 Вам пришёл перевод **+{amount}** 💰 от {user_tag(sender_id)}!", parse_mode="Markdown")
     except Exception:
         pass
 
@@ -315,7 +318,7 @@ def trade_summary_text(tr):
         items.append(f"📦 Кейс **{tr['case']}**")
     offer = "\n".join(f"• {x}" for x in items) if items else "• Пока ничего не выбрано"
     return (
-        f"🤝 **Создание трейда** для `{tr['to_id']}`\n\n"
+        f"🤝 **Создание трейда** для {user_tag(tr['to_id'])}\n\n"
         f"**Вы отдаёте:**\n{offer}\n\n"
         f"Выберите, что добавить в предложение:"
     )
@@ -325,7 +328,7 @@ def ask_trade_id(m):
     get_user(m.from_user)
     active_games[m.from_user.id] = {"game": "trade_init", "step": "enter_trade_id"}
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True); kb.row("🔙 В меню")
-    bot.send_message(m.chat.id, "🤝 Введите **@username** или **ID игрока**, которому хотите предложить трейд:", parse_mode="Markdown", reply_markup=kb)
+    bot.send_message(m.chat.id, "🤝 Введите **@username** игрока, которому хотите предложить трейд:", parse_mode="Markdown", reply_markup=kb)
 
 @bot.message_handler(commands=["trade"])
 def cmd_trade(m):
@@ -333,10 +336,10 @@ def cmd_trade(m):
     parts = m.text.split()
     sender_id = str(m.from_user.id)
     if len(parts) != 2:
-        return bot.send_message(m.chat.id, "🤝 Формат: `/trade @username` или `/trade ID`", parse_mode="Markdown")
+        return bot.send_message(m.chat.id, "🤝 Формат: `/trade @username`", parse_mode="Markdown")
     target_id = find_target_id(parts[1])
     if not target_id:
-        return bot.send_message(m.chat.id, "❌ Игрок не найден! (Он должен хотя бы раз нажать /start в боте)")
+        return bot.send_message(m.chat.id, "❌ Игрок с таким @username не найден!")
     if target_id == sender_id:
         return bot.send_message(m.chat.id, "❌ Нельзя отправить трейд самому себе!")
     active_games.pop(m.from_user.id, None)
@@ -373,7 +376,7 @@ def handle_trade_callbacks(c):
             bot.answer_callback_query(c.id, "❌ Трейд отклонён")
             bot.edit_message_text("❌ Вы отклонили предложение трейда.", c.message.chat.id, c.message.message_id)
             try:
-                bot.send_message(int(sender_id), f"❌ Игрок `{uid}` отклонил ваш трейд. Всё возвращено в инвентарь!", parse_mode="Markdown")
+                bot.send_message(int(sender_id), f"❌ Игрок {user_tag(uid)} отклонил ваш трейд. Всё возвращено в инвентарь!", parse_mode="Markdown")
             except Exception:
                 pass
             return
@@ -399,9 +402,9 @@ def handle_trade_callbacks(c):
             update_user(ADMIN_ID, adm)
 
         bot.answer_callback_query(c.id, "✅ Трейд выполнен!")
-        bot.edit_message_text(f"✅ **Трейд успешно завершён!**\nПолучено от `{sender_id}`.", c.message.chat.id, c.message.message_id, parse_mode="Markdown")
+        bot.edit_message_text(f"✅ **Трейд успешно завершён!**\nПолучено от {user_tag(sender_id)}.", c.message.chat.id, c.message.message_id, parse_mode="Markdown")
         try:
-            bot.send_message(int(sender_id), f"🤝 Игрок `{uid}` **принял** ваш трейд!", parse_mode="Markdown")
+            bot.send_message(int(sender_id), f"🤝 Игрок {user_tag(uid)} **принял** ваш трейд!", parse_mode="Markdown")
         except Exception:
             pass
         return
@@ -501,12 +504,12 @@ def handle_trade_callbacks(c):
         try:
             bot.send_message(
                 int(tr["to_id"]),
-                f"🤝 **Вам пришёл трейд от `{uid}`!**\n\n**Вам предлагают:**\n{offer_txt}",
+                f"🤝 **Вам пришёл трейд от {user_tag(uid)}!**\n\n**Вам предлагают:**\n{offer_txt}",
                 parse_mode="Markdown",
                 reply_markup=kb
             )
             bot.answer_callback_query(c.id, "📨 Оффер отправлен!")
-            bot.edit_message_text(f"📨 Трейд отправлен игроку `{tr['to_id']}`! Предметы зарезервированы до ответа.", c.message.chat.id, c.message.message_id, parse_mode="Markdown")
+            bot.edit_message_text(f"📨 Трейд отправлен игроку {user_tag(tr['to_id'])}! Предметы зарезервированы до ответа.", c.message.chat.id, c.message.message_id, parse_mode="Markdown")
         except Exception:
             u["balance"] += tr["coins"]
             if tr["status"]:
@@ -521,7 +524,6 @@ def handle_trade_callbacks(c):
             update_user(uid, u)
             active_trades.pop(uid, None)
             bot.answer_callback_query(c.id, "❌ Не удалось отправить сообщение игроку. Всё возвращено.", show_alert=True)
-
 
 @bot.message_handler(commands=["newpromo"])
 def create_promo(m):
@@ -560,7 +562,7 @@ def run_case_reward(u, case):
 
 @bot.message_handler(func=lambda m: m.text == "💵 Баланс")
 def check_balance(m):
-    u = get_user(m.from_user.id)
+    u = get_user(m.from_user)
     cases_list = [f"{k} ×{v}" for k, v in u["owned_cases"].items() if v > 0]
     cases_txt = ", ".join(cases_list) if cases_list else "пусто"
     kb = types.InlineKeyboardMarkup()
@@ -574,7 +576,7 @@ def check_balance(m):
         f"💵 Баланс: **{u['balance']}** токенов\n"
         f"⛏️ Клик: **+{u['a']}**\n"
         f"📦 Кейсы в инвентаре: **{cases_txt}**\n"
-        f"🆔 ID: `{m.from_user.id}`",
+        f"👤 Юзернейм: {user_tag(m.from_user.id)}",
         parse_mode="Markdown",
         reply_markup=kb
     )
