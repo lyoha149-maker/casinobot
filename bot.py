@@ -241,9 +241,6 @@ def back_to_menu(m):
 top_cache = {"time": 0, "text": ""}
 
 @bot.message_handler(func=lambda m: m.text == "🏆 Топ")
-top_cache = {"time": 0, "text": ""}
-
-@bot.message_handler(func=lambda m: m.text == "🏆 Топ")
 def show_top(m):
     get_user(m.from_user)
     now = time.time()
