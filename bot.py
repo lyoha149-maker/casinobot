@@ -15,10 +15,11 @@ class KeepAliveHandler(BaseHTTPRequestHandler):
 
 threading.Thread(target=lambda: HTTPServer(("0.0.0.0", int(os.environ.get("PORT", 8080))), KeepAliveHandler).serve_forever(), daemon=True).start()
 
-TOKEN = "9119610486:AAGmG6daQb5LO8JNLjTME4Ji3b1z9_Pmz3U"
+import os
+TOKEN = os.environ.get("TOKEN")
+SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
 ADMIN_ID = 6962796379
 SUPABASE_URL = "https://usfmwxlewlanosvtosrp.supabase.co"
-SUPABASE_KEY = "sb_publishable_hR7Rh4NzpzKVoM-3HApD3Q_thaTiAgy"
 
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 bot = telebot.TeleBot(TOKEN, num_threads=16)
