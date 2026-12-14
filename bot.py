@@ -658,7 +658,7 @@ def handle_case_buy_action(c):
         c.message.chat.id, c.message.message_id, parse_mode="Markdown"
     )
 
-click_counts = {}///////
+click_counts = {}
 
 @bot.message_handler(func=lambda m: m.text == "⛏️ Фармилка")
 def open_farm(m):
