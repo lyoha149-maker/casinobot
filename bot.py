@@ -318,45 +318,93 @@ def pay_user(m):
     except Exception:
         pass
 
+def get_item_base_price(kind, name):
+    if kind == "case":
+        all_c = dict(CASES)
+        all_c.update(EVENT_CASES)
+        for v in all_c.values():
+            if v["name"] == name:
+                return v["price"]
+        return 500
+    if kind == "status":
+        for v in STATUSES.values():
+            if v["name"] == name:
+                return v["price"]
+        prices = {
+            "🍀 Везунчик": 2000,
+            "🎩 Акула бизнеса": 10000,
+            "🐉 Повелитель Азарта": 100000,
+            "👑 Император Азарта": 500000,
+            "🌌 Ошибка Матрицы": 2000000
+        }
+        return prices.get(name, 500)
+    return 0
+
+def calc_trade_fees(tr):
+    coin_fee = int(tr["coins"] * 0.05) if tr["coins"] > 0 else 0
+    click_fee = int(tr["click"] * 0.05) if tr["click"] > 0 else 0
+    case_tax = {}
+    token_comp = 0
+    for cname, qty in tr["cases"].items():
+        if qty <= 0:
+            continue
+        c_fee = int(qty * 0.05)
+        if c_fee > 0:
+            case_tax[cname] = c_fee
+        else:
+            token_comp += int(get_item_base_price("case", cname) * qty * 0.05)
+    for st in tr["statuses"]:
+        token_comp += int(get_item_base_price("status", st) * 0.05)
+    return {
+        "coin_fee": coin_fee,
+        "net_coins": tr["coins"] - coin_fee,
+        "click_fee": click_fee,
+        "net_click": tr["click"] - click_fee,
+        "case_tax": case_tax,
+        "token_comp": token_comp
+    }
+
 def trade_setup_kb(uid):
     kb = types.InlineKeyboardMarkup()
     kb.row(
-        types.InlineKeyboardButton("💰 Указать токены", callback_data="tr_coins"),
-        types.InlineKeyboardButton("👑 Статус в трейд", callback_data="tr_status")
+        types.InlineKeyboardButton("💰 Токены", callback_data="tr_coins"),
+        types.InlineKeyboardButton("⛏️ Сила клика", callback_data="tr_click")
     )
     kb.row(
-        types.InlineKeyboardButton("⛏️ Передать клик", callback_data="tr_click"),
-        types.InlineKeyboardButton("📦 Кейс в трейд", callback_data="tr_case")
+        types.InlineKeyboardButton("👑 Статусы (+)", callback_data="tr_st_menu"),
+        types.InlineKeyboardButton("📦 Кейсы (+)", callback_data="tr_cs_menu")
     )
     kb.row(
-        types.InlineKeyboardButton("🔄 Сбросить", callback_data="tr_reset"),
+        types.InlineKeyboardButton("🔄 Сбросить всё", callback_data="tr_reset"),
         types.InlineKeyboardButton("📨 Отправить оффер", callback_data="tr_send")
     )
     kb.row(types.InlineKeyboardButton("❌ Отмена", callback_data="tr_cancel"))
     return kb
 
 def trade_summary_text(tr):
+    fees = calc_trade_fees(tr)
     items = []
     if tr["coins"] > 0:
-        items.append(f"💰 **{tr['coins']}** токенов")
-    if tr["status"]:
-        items.append(f"👑 Статус **{tr['status']}**")
+        items.append(f"💰 **{tr['coins']}** токенов (получателю: **{fees['net_coins']}**, комса 5%: **{fees['coin_fee']}**)")
     if tr["click"] > 0:
-        items.append(f"⛏️ **+{tr['click']}** к силе клика")
-    if tr.get("case"):
-        items.append(f"📦 Кейс **{tr['case']}**")
+        items.append(f"⛏️ **+{tr['click']}** клика (получателю: **+{fees['net_click']}**, комса 5%: **+{fees['click_fee']}**)")
+    for st in tr["statuses"]:
+        items.append(f"👑 Статус **{st}**")
+    for cname, qty in tr["cases"].items():
+        if qty > 0:
+            tax = fees["case_tax"].get(cname, 0)
+            net_q = qty - tax
+            note = f"получателю: ×{net_q}, комса: ×{tax}" if tax > 0 else "комса 5% токенами"
+            items.append(f"📦 **{cname} ×{qty}** ({note})")
     offer = "\n".join(f"• {x}" for x in items) if items else "• Пока ничего не выбрано"
-    return (
-        f"🤝 **Создание трейда** для {user_tag(tr['to_id'])}\n\n"
-        f"**Вы отдаёте:**\n{offer}\n\n"
-        f"Выберите, что добавить в предложение:"
-    )
-
+    comp = f"\n💸 **Доп. комиссия (5%):** **{fees['token_comp']}** 💰 (спишется с вас)" if fees["token_comp"] > 0 else ""
+    return f"🤝 **Мульти-трейд** для {user_tag(tr['to_id'])}\n\n**Вы отдаёте:**\n{offer}{comp}\n\nДобавляйте любые предметы:"
 @bot.message_handler(func=lambda m: m.text == "🤝 Трейд")
 def ask_trade_id(m):
     get_user(m.from_user)
     active_games[m.from_user.id] = {"game": "trade_init", "step": "enter_trade_id"}
-    kb = types.ReplyKeyboardMarkup(resize_keyboard=True); kb.row("🔙 В меню")
+    kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    kb.row("🔙 В меню")
     bot.send_message(m.chat.id, "🤝 Введите **@username** игрока, которому хотите предложить трейд:", parse_mode="Markdown", reply_markup=kb)
 
 @bot.message_handler(commands=["trade"])
@@ -372,7 +420,7 @@ def cmd_trade(m):
     if target_id == sender_id:
         return bot.send_message(m.chat.id, "❌ Нельзя отправить трейд самому себе!")
     active_games.pop(m.from_user.id, None)
-    tr = {"from_id": sender_id, "to_id": target_id, "coins": 0, "status": None, "click": 0, "case": None, "locked": False}
+    tr = {"from_id": sender_id, "to_id": target_id, "coins": 0, "statuses": [], "click": 0, "cases": {}, "locked": False}
     active_trades[sender_id] = tr
     bot.send_message(m.chat.id, trade_summary_text(tr), parse_mode="Markdown", reply_markup=trade_setup_kb(sender_id))
 
@@ -389,88 +437,118 @@ def handle_trade_callbacks(c):
 
         sender = get_user(sender_id)
         receiver = get_user(uid)
+        fees = calc_trade_fees(tr)
 
         if data.startswith("tr_dec_"):
-            sender["balance"] += tr["coins"]
-            if tr["status"]:
-                if tr["status"] not in sender["owned_statuses"]:
-                    sender["owned_statuses"].append(tr["status"])
-                sender["status"] = tr["status"]
+            sender["balance"] += tr["coins"] + fees["token_comp"]
+            for st in tr["statuses"]:
+                if st not in sender["owned_statuses"]:
+                    sender["owned_statuses"].append(st)
+                sender["status"] = st
             if tr["click"] > 0:
                 sender["a"] += tr["click"]
-            if tr.get("case"):
-                cname = tr["case"]
-                sender["owned_cases"][cname] = sender["owned_cases"].get(cname, 0) + 1
+            for cname, qty in tr["cases"].items():
+                if qty > 0:
+                    sender["owned_cases"][cname] = sender["owned_cases"].get(cname, 0) + qty
             update_user(sender_id, sender)
             bot.answer_callback_query(c.id, "❌ Трейд отклонён")
             bot.edit_message_text("❌ Вы отклонили предложение трейда.", c.message.chat.id, c.message.message_id)
             try:
-                bot.send_message(int(sender_id), f"❌ Игрок {user_tag(uid)} отклонил ваш трейд. Всё возвращено в инвентарь!", parse_mode="Markdown")
+                bot.send_message(int(sender_id), f"❌ Игрок {user_tag(uid)} отклонил ваш трейд. Всё возвращено!", parse_mode="Markdown")
             except Exception:
                 pass
             return
 
-        fee = int(tr["coins"] * 0.05) if tr["coins"] > 0 else 0
-        net_coins = tr["coins"] - fee
-
-        receiver["balance"] += net_coins
-        if tr["status"]:
-            if tr["status"] not in receiver["owned_statuses"]:
-                receiver["owned_statuses"].append(tr["status"])
-            receiver["status"] = tr["status"]
-        if tr["click"] > 0:
-            receiver["a"] += tr["click"]
-        if tr.get("case"):
-            cname = tr["case"]
-            receiver["owned_cases"][cname] = receiver["owned_cases"].get(cname, 0) + 1
+        receiver["balance"] += fees["net_coins"]
+        for st in tr["statuses"]:
+            if st not in receiver["owned_statuses"]:
+                receiver["owned_statuses"].append(st)
+            receiver["status"] = st
+        if fees["net_click"] > 0:
+            receiver["a"] += fees["net_click"]
+        for cname, qty in tr["cases"].items():
+            net_q = qty - fees["case_tax"].get(cname, 0)
+            if net_q > 0:
+                receiver["owned_cases"][cname] = receiver["owned_cases"].get(cname, 0) + net_q
         update_user(uid, receiver)
 
-        if fee > 0:
+        tot_admin_coins = fees["coin_fee"] + fees["token_comp"]
+        if tot_admin_coins > 0 or fees["click_fee"] > 0 or fees["case_tax"]:
             adm = get_user(ADMIN_ID)
-            adm["balance"] += fee
+            adm["balance"] += tot_admin_coins
+            adm["a"] += fees["click_fee"]
+            for cname, tax_q in fees["case_tax"].items():
+                adm["owned_cases"][cname] = adm["owned_cases"].get(cname, 0) + tax_q
             update_user(ADMIN_ID, adm)
 
         bot.answer_callback_query(c.id, "✅ Трейд выполнен!")
-        bot.edit_message_text(f"✅ **Трейд успешно завершён!**\nПолучено от {user_tag(sender_id)}.", c.message.chat.id, c.message.message_id, parse_mode="Markdown")
+        bot.edit_message_text(f"✅ **Мульти-трейд успешно завершён!**\nПолучено от {user_tag(sender_id)}.", c.message.chat.id, c.message.message_id, parse_mode="Markdown")
         try:
             bot.send_message(int(sender_id), f"🤝 Игрок {user_tag(uid)} **принял** ваш трейд!", parse_mode="Markdown")
         except Exception:
             pass
         return
-
     tr = active_trades.get(uid)
     if not tr or tr.get("locked"):
         return bot.answer_callback_query(c.id, "❌ Активный трейд не найден.", show_alert=True)
 
     u = get_user(uid)
+    if data == "tr_back":
+        bot.answer_callback_query(c.id)
+        return bot.edit_message_text(trade_summary_text(tr), c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=trade_setup_kb(uid))
+
     if data == "tr_cancel":
         active_trades.pop(uid, None)
         bot.answer_callback_query(c.id, "Отменено")
         return bot.edit_message_text("❌ Создание трейда отменено.", c.message.chat.id, c.message.message_id)
 
     if data == "tr_reset":
-        tr.update({"coins": 0, "status": None, "click": 0, "case": None})
+        tr.update({"coins": 0, "statuses": [], "click": 0, "cases": {}})
         bot.answer_callback_query(c.id, "Сброшено")
         return bot.edit_message_text(trade_summary_text(tr), c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=trade_setup_kb(uid))
 
-    if data == "tr_status":
-        if u["status"] == "👶 Новичок":
-            return bot.answer_callback_query(c.id, "❌ Базовый статус 👶 Новичок нельзя передать!", show_alert=True)
-        tr["status"] = None if tr["status"] else u["status"]
-        bot.answer_callback_query(c.id, "Статус обновлён")
-        return bot.edit_message_text(trade_summary_text(tr), c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=trade_setup_kb(uid))
+    if data == "tr_st_menu" or data.startswith("tr_st_tog_"):
+        tradable_sts = [s for s in u["owned_statuses"] if s != "👶 Новичок"]
+        if not tradable_sts:
+            return bot.answer_callback_query(c.id, "❌ У вас нет редких статусов для передачи!", show_alert=True)
+        if data.startswith("tr_st_tog_"):
+            idx = int(data.split("_")[3])
+            if 0 <= idx < len(tradable_sts):
+                st_name = tradable_sts[idx]
+                if st_name in tr["statuses"]:
+                    tr["statuses"].remove(st_name)
+                else:
+                    tr["statuses"].append(st_name)
+        kb = types.InlineKeyboardMarkup()
+        for i, st_name in enumerate(tradable_sts):
+            mark = "✅ " if st_name in tr["statuses"] else "➕ "
+            fee_p = int(get_item_base_price("status", st_name) * 0.05)
+            kb.add(types.InlineKeyboardButton(f"{mark}{st_name} (комса {fee_p} 💰)", callback_data=f"tr_st_tog_{i}"))
+        kb.add(types.InlineKeyboardButton("🔙 Готово", callback_data="tr_back"))
+        bot.answer_callback_query(c.id)
+        return bot.edit_message_text("👑 **Выберите статусы для добавления в трейд:**", c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=kb)
 
-    if data == "tr_case":
-        avail = [k for k, v in u["owned_cases"].items() if v > 0]
+    if data == "tr_cs_menu":
+        avail = [(k, v) for k, v in u["owned_cases"].items() if v > 0]
         if not avail:
-            return bot.answer_callback_query(c.id, "❌ У вас нет кейсов в инвентаре! Купите их в разделе 📦 Кейсы.", show_alert=True)
-        if tr.get("case") in avail:
-            idx = avail.index(tr["case"])
-            tr["case"] = avail[idx + 1] if idx + 1 < len(avail) else None
-        else:
-            tr["case"] = avail[0]
-        bot.answer_callback_query(c.id, f"Кейс: {tr['case'] or 'убран'}")
-        return bot.edit_message_text(trade_summary_text(tr), c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=trade_setup_kb(uid))
+            return bot.answer_callback_query(c.id, "❌ У вас нет кейсов в инвентаре!", show_alert=True)
+        kb = types.InlineKeyboardMarkup()
+        for i, (cname, cnt) in enumerate(avail):
+            in_tr = tr["cases"].get(cname, 0)
+            kb.add(types.InlineKeyboardButton(f"📦 {cname} (в трейде: {in_tr} / всего: {cnt})", callback_data=f"tr_cs_pick_{i}"))
+        kb.add(types.InlineKeyboardButton("🔙 Назад", callback_data="tr_back"))
+        bot.answer_callback_query(c.id)
+        return bot.edit_message_text("📦 **Выберите тип кейса, чтобы указать количество:**", c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=kb)
+
+    if data.startswith("tr_cs_pick_"):
+        avail = [(k, v) for k, v in u["owned_cases"].items() if v > 0]
+        idx = int(data.split("_")[3])
+        if not (0 <= idx < len(avail)):
+            return bot.answer_callback_query(c.id)
+        cname, cnt = avail[idx]
+        active_games[c.from_user.id] = {"game": "trade", "step": "trade_case_qty", "cname": cname, "msg_id": c.message.message_id}
+        bot.answer_callback_query(c.id)
+        return bot.send_message(c.message.chat.id, f"📦 Сколько **{cname}** добавить в трейд? (Доступно: **{cnt}**, введите `0` чтобы убрать):", parse_mode="Markdown")
 
     if data == "tr_coins":
         active_games[c.from_user.id] = {"game": "trade", "step": "trade_coins", "msg_id": c.message.message_id}
@@ -484,46 +562,52 @@ def handle_trade_callbacks(c):
         active_games[c.from_user.id] = {"game": "trade", "step": "trade_click", "msg_id": c.message.message_id}
         bot.answer_callback_query(c.id)
         return bot.send_message(c.message.chat.id, f"⛏️ Сколько силы клика передать? (Максимум: **{max_give}**):", parse_mode="Markdown")
-
     if data == "tr_send":
-        if tr["coins"] == 0 and not tr["status"] and tr["click"] == 0 and not tr.get("case"):
+        has_cases = any(v > 0 for v in tr["cases"].values())
+        if tr["coins"] == 0 and not tr["statuses"] and tr["click"] == 0 and not has_cases:
             return bot.answer_callback_query(c.id, "⚠️ Добавьте хотя бы что-то в трейд!", show_alert=True)
-        if u["balance"] < tr["coins"]:
-            return bot.answer_callback_query(c.id, "❌ Недостаточно токенов на балансе!", show_alert=True)
-        if tr["status"] and u["status"] != tr["status"]:
-            return bot.answer_callback_query(c.id, "❌ У вас уже нет этого статуса!", show_alert=True)
+
+        fees = calc_trade_fees(tr)
+        total_coins_needed = tr["coins"] + fees["token_comp"]
+
+        if u["balance"] < total_coins_needed:
+            return bot.answer_callback_query(c.id, f"❌ Не хватает токенов! Нужно {total_coins_needed} (с учётом комиссии {fees['token_comp']} 💰)", show_alert=True)
+        for st in tr["statuses"]:
+            if st not in u["owned_statuses"]:
+                return bot.answer_callback_query(c.id, f"❌ У вас уже нет статуса {st}!", show_alert=True)
         if tr["click"] > 0 and (u["a"] - tr["click"]) < 1:
             return bot.answer_callback_query(c.id, "❌ Недостаточно силы клика!", show_alert=True)
-        if tr.get("case") and u["owned_cases"].get(tr["case"], 0) <= 0:
-            return bot.answer_callback_query(c.id, "❌ У вас уже нет этого кейса!", show_alert=True)
+        for cname, qty in tr["cases"].items():
+            if qty > 0 and u["owned_cases"].get(cname, 0) < qty:
+                return bot.answer_callback_query(c.id, f"❌ Не хватает кейсов {cname}!", show_alert=True)
 
-        u["balance"] -= tr["coins"]
-        if tr["status"]:
-            if tr["status"] in u["owned_statuses"]:
-                u["owned_statuses"].remove(tr["status"])
+        u["balance"] -= total_coins_needed
+        for st in tr["statuses"]:
+            u["owned_statuses"].remove(st)
+        if u["status"] not in u["owned_statuses"]:
             u["status"] = u["owned_statuses"][-1] if u["owned_statuses"] else "👶 Новичок"
         if tr["click"] > 0:
             u["a"] -= tr["click"]
-        if tr.get("case"):
-            cname = tr["case"]
-            u["owned_cases"][cname] -= 1
-            if u["owned_cases"][cname] <= 0:
-                del u["owned_cases"][cname]
+        for cname, qty in tr["cases"].items():
+            if qty > 0:
+                u["owned_cases"][cname] -= qty
+                if u["owned_cases"][cname] <= 0:
+                    del u["owned_cases"][cname]
         update_user(uid, u)
 
         tr["locked"] = True
-        fee = int(tr["coins"] * 0.05) if tr["coins"] > 0 else 0
-        net_coins = tr["coins"] - fee
         items = []
-        if tr["coins"] > 0:
-            items.append(f"💰 **{net_coins}** токенов")
-        if tr["status"]:
-            items.append(f"👑 Статус **{tr['status']}**")
-        if tr["click"] > 0:
-            items.append(f"⛏️ **+{tr['click']}** к силе клика")
-        if tr.get("case"):
-            items.append(f"📦 Кейс **{tr['case']}**")
-        offer_txt = "\n".join(f"• {x}" for x in items)
+        if fees["net_coins"] > 0:
+            items.append(f"💰 **{fees['net_coins']}** токенов")
+        for st in tr["statuses"]:
+            items.append(f"👑 Статус **{st}**")
+        if fees["net_click"] > 0:
+            items.append(f"⛏️ **+{fees['net_click']}** к силе клика")
+        for cname, qty in tr["cases"].items():
+            net_q = qty - fees["case_tax"].get(cname, 0)
+            if net_q > 0:
+                items.append(f"📦 **{cname} ×{net_q}**")
+        offer_txt = "\n".join(f"• {x}" for x in items) if items else "• (Весь лот ушёл в комиссию)"
 
         kb = types.InlineKeyboardMarkup()
         kb.row(
@@ -533,23 +617,23 @@ def handle_trade_callbacks(c):
         try:
             bot.send_message(
                 int(tr["to_id"]),
-                f"🤝 **Вам пришёл трейд от {user_tag(uid)}!**\n\n**Вам предлагают:**\n{offer_txt}",
+                f"🤝 **Вам пришёл мульти-трейд от {user_tag(uid)}!**\n\n**Вы получите (после комиссии 5%):**\n{offer_txt}",
                 parse_mode="Markdown",
                 reply_markup=kb
             )
             bot.answer_callback_query(c.id, "📨 Оффер отправлен!")
-            bot.edit_message_text(f"📨 Трейд отправлен игроку {user_tag(tr['to_id'])}! Предметы зарезервированы до ответа.", c.message.chat.id, c.message.message_id, parse_mode="Markdown")
+            bot.edit_message_text(f"📨 Мульти-трейд отправлен игроку {user_tag(tr['to_id'])}! Всё зарезервировано до ответа.", c.message.chat.id, c.message.message_id, parse_mode="Markdown")
         except Exception:
-            u["balance"] += tr["coins"]
-            if tr["status"]:
-                if tr["status"] not in u["owned_statuses"]:
-                    u["owned_statuses"].append(tr["status"])
-                u["status"] = tr["status"]
+            u["balance"] += total_coins_needed
+            for st in tr["statuses"]:
+                if st not in u["owned_statuses"]:
+                    u["owned_statuses"].append(st)
+                u["status"] = st
             if tr["click"] > 0:
                 u["a"] += tr["click"]
-            if tr.get("case"):
-                cname = tr["case"]
-                u["owned_cases"][cname] = u["owned_cases"].get(cname, 0) + 1
+            for cname, qty in tr["cases"].items():
+                if qty > 0:
+                    u["owned_cases"][cname] = u["owned_cases"].get(cname, 0) + qty
             update_user(uid, u)
             active_trades.pop(uid, None)
             bot.answer_callback_query(c.id, "❌ Не удалось отправить сообщение игроку. Всё возвращено.", show_alert=True)
@@ -628,40 +712,6 @@ def handle_status_switch(c):
         c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=kb
     )
 
-@bot.callback_query_handler(func=lambda c: c.data == "inv_cases" or c.data.startswith("inv_open_"))
-def handle_inv_cases(c):
-    u = get_user(c.from_user.id)
-    if c.data.startswith("inv_open_"):
-        idx = int(c.data.split("_")[2])
-        keys = list(CASES.keys())
-        if 0 <= idx < len(keys):
-            case = CASES[keys[idx]]
-            cname = case["name"]
-            if u["owned_cases"].get(cname, 0) <= 0:
-                return bot.answer_callback_query(c.id, "❌ Такого кейса нет в инвентаре!", show_alert=True)
-            u["owned_cases"][cname] -= 1
-            if u["owned_cases"][cname] <= 0:
-                del u["owned_cases"][cname]
-            won, extra = run_case_reward(u, case)
-            update_user(c.from_user.id, u)
-            bot.answer_callback_query(c.id, "🎉 Кейс открыт!")
-            return bot.edit_message_text(
-                f"🎉 **{cname} открыт из инвентаря!**\n"
-                f"🎁 Выпало: **{won['label']}**{extra}\n\n"
-                f"🏅 Статус: **{u['status']}**\n"
-                f"⛏️ Клик: **+{u['a']}**\n"
-                f"💵 Баланс: **{u['balance']}** токенов",
-                c.message.chat.id, c.message.message_id, parse_mode="Markdown"
-            )
-    kb = types.InlineKeyboardMarkup()
-    keys = list(CASES.keys())
-    for i, k in enumerate(keys):
-        cname = CASES[k]["name"]
-        cnt = u["owned_cases"].get(cname, 0)
-        if cnt > 0:
-            kb.add(types.InlineKeyboardButton(f"Открыть {cname} (×{cnt})", callback_data=f"inv_open_{i}"))
-    bot.answer_callback_query(c.id)
-    bot.edit_message_text("📦 **Выберите кейс из инвентаря для открытия:**", c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=kb)
 
 @bot.message_handler(func=lambda m: m.text == "👑 Магазин")
 def open_shop(m):
@@ -1031,10 +1081,31 @@ def handle_steps(m):
     target_id = find_target_id(m.text)
     if not target_id or target_id == sender_id:
       return bot.send_message(m.chat.id, "❌ Игрок не найден или указан свой ник/ID!", reply_markup=main_menu_kb())
-    tr = {"from_id": sender_id, "to_id": target_id, "coins": 0, "status": None, "click": 0, "case": None, "locked": False}
+    tr = {"from_id": sender_id, "to_id": target_id, "coins": 0, "statuses": [], "click": 0, "cases": {}, "locked": False}
     active_trades[sender_id] = tr
     bot.send_message(m.chat.id, "👇 Настройте предложение:", reply_markup=main_menu_kb())
     return bot.send_message(m.chat.id, trade_summary_text(tr), parse_mode="Markdown", reply_markup=trade_setup_kb(sender_id))
+
+  if st["step"] == "trade_case_qty":
+    active_games.pop(uid, None)
+    tr = active_trades.get(str(uid))
+    if not tr or tr.get("locked"):
+      return bot.send_message(m.chat.id, "❌ Трейд уже неактивен.", reply_markup=main_menu_kb())
+    cname = st["cname"]
+    avail = u["owned_cases"].get(cname, 0)
+    if not m.text.isdigit() or int(m.text) < 0 or int(m.text) > avail:
+      return bot.send_message(m.chat.id, f"⚠️ Неверное число! Доступно **{cname}**: **{avail}**.", parse_mode="Markdown")
+    qty = int(m.text)
+    if qty == 0:
+      tr["cases"].pop(cname, None)
+    else:
+      tr["cases"][cname] = qty
+    bot.send_message(m.chat.id, f"✅ В трейде: **{cname} ×{qty}**!")
+    try:
+      bot.edit_message_text(trade_summary_text(tr), m.chat.id, st["msg_id"], parse_mode="Markdown", reply_markup=trade_setup_kb(str(uid)))
+    except Exception:
+      bot.send_message(m.chat.id, trade_summary_text(tr), parse_mode="Markdown", reply_markup=trade_setup_kb(str(uid)))
+    return
 
   if st["step"] == "trade_coins":
     active_games.pop(uid, None)
