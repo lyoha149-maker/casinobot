@@ -69,7 +69,17 @@ EVENT_CASES = {
     ]},
 }
 
-event_end_ts = 0
+def load_event_ts():
+    try:
+        res = supabase.table("promos").select("reward").eq("code", "__EVENT_END__").execute()
+        if res.data:
+            return int(res.data[0]["reward"])
+    except Exception:
+        pass
+    return 0
+
+event_end_ts = load_event_ts()
+
 
 def is_event_active():
     return time.time() < event_end_ts
@@ -798,9 +808,12 @@ def cmd_event(m):
     days = int(parts[1])
     if days <= 0:
         event_end_ts = 0
+        supabase.table("promos").upsert({"code": "__EVENT_END__", "reward": 0, "uses_left": 0}).execute()
         return bot.send_message(m.chat.id, "🛑 Ивент остановлен!", reply_markup=main_menu_kb())
-    event_end_ts = time.time() + days * 86400
+    event_end_ts = int(time.time() + days * 86400)
+    supabase.table("promos").upsert({"code": "__EVENT_END__", "reward": event_end_ts, "uses_left": 0}).execute()
     bot.send_message(m.chat.id, f"🎉 **Ивент запущен на {days} дн.!**\nВ меню 📦 Кейсы появился **🌌 Ивент-кейс Матрицы — 500** с шансом **0.01%** на статус **🌌 Ошибка Матрицы**!", parse_mode="Markdown", reply_markup=main_menu_kb())
+
 def open_cases_bulk(u, case, qty):
     tot_coins, tot_click, new_sts, dup_cnt = 0, 0, [], 0
     weights = [r["weight"] for r in case["rewards"]]
