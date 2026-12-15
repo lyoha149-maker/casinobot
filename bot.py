@@ -770,10 +770,13 @@ def handle_status_switch(c):
     for i, st_name in enumerate(u["owned_statuses"]):
         mark = "✅ " if st_name == u["status"] else ""
         kb.add(types.InlineKeyboardButton(f"{mark}{st_name}", callback_data=f"st_set_{i}"))
-    bot.edit_message_text(
-        f"🏅 **Ваши открытые статусы**\nАктивный сейчас: **{u['status']}**\n\nНажмите на статус, чтобы надеть его:",
-        c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=kb
-    )
+    try:
+        bot.edit_message_text(
+            f"🏅 **Ваши открытые статусы**\nАктивный сейчас: **{u['status']}**\n\nНажмите на статус, чтобы надеть его:",
+            c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=kb
+        )
+    except Exception:
+        pass
 
 @bot.message_handler(func=lambda m: m.text == "👑 Магазин")
 def open_shop(m):
@@ -1342,4 +1345,9 @@ def handle_steps(m):
             return
 
 if __name__ == "__main__":
-    bot.infinity_polling(skip_pending=True)
+    while True:
+        try:
+            bot.infinity_polling(skip_pending=True, timeout=20, long_polling_timeout=10)
+        except Exception as e:
+            print("Polling error:", e)
+            time.sleep(3)
