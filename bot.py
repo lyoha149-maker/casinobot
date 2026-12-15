@@ -1379,14 +1379,24 @@ def handle_steps(m):
         if st["step"] == "enter_promo":
             active_games.pop(uid, None)
             code = m.text.strip().upper()
+            if code.startswith("__"):
+                return bot.send_message(m.chat.id, "❌ Промокод не найден!", reply_markup=main_menu_kb())
+            used = u["owned_cases"].get("__used_promos__", [])
+            if not isinstance(used, list):
+                used = []
+            if code in used:
+                return bot.send_message(m.chat.id, "⚠️ Вы уже активировали этот промокод!", reply_markup=main_menu_kb())
             res = supabase.table("promos").select("*").eq("code", code).execute()
             if not res.data or res.data[0]["uses_left"] <= 0:
                 return bot.send_message(m.chat.id, "❌ Промокод не найден или закончился!", reply_markup=main_menu_kb())
             promo = res.data[0]
+            used.append(code)
+            u["owned_cases"]["__used_promos__"] = used
             u["balance"] += promo["reward"]
             update_user(uid, u)
             supabase.table("promos").update({"uses_left": promo["uses_left"] - 1}).eq("code", code).execute()
             return bot.send_message(m.chat.id, f"🎉 Промокод **`{code}`** активирован! **+{fmt_num(promo['reward'])}** 💰", parse_mode="Markdown", reply_markup=main_menu_kb())
+
         if st["step"] == "bet":
             if not m.text.isdigit():
                 return bot.send_message(m.chat.id, "⚠️ Введи ставку цифрами!")
