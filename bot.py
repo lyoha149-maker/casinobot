@@ -541,6 +541,7 @@ def get_item_base_price(kind, name):
             "💼 Магнат": 8000,
             "🎩 Акула бизнеса": 15000,
             "👾 Сбой Системы": 15000,
+            "🎁 Баловень Судьбы": 50000,
             "🔥 Феникс": 60000,
             "🐉 Повелитель Азарта": 120000,
             "📟 Архитектор Кода": 150000,
@@ -554,6 +555,7 @@ def get_item_base_price(kind, name):
             "⚡ Зевс Азарта": 3000000000,
             "🔱 Бог Олимпа": 8000000000
         }
+
         return prices.get(name, 500)
     return 0
 
@@ -1181,15 +1183,64 @@ def farm_upgrade(m):
 def daily_bonus(m):
     u = get_user(m.from_user.id)
     now = time.time()
-    if now - u["last_bonus"] >= 86400:
-        rew = random.randint(150, 500) * (1 + get_prestige(u))
-        u["balance"] += rew
-        u["last_bonus"] = now
-        update_user(m.from_user.id, u)
-        bot.send_message(m.chat.id, f"🎁 Ежедневный подарок: **+{fmt_num(rew)}** токенов!\n💵 Баланс: **{fmt_num(u['balance'])}**", parse_mode="Markdown", reply_markup=main_menu_kb())
-    else:
+    if now - u["last_bonus"] < 86400:
         rem = int(86400 - (now - u["last_bonus"]))
-        bot.send_message(m.chat.id, f"⏳ Следующий бонус через **{rem // 3600} ч. {(rem % 3600) // 60} мин.**", parse_mode="Markdown", reply_markup=main_menu_kb())
+        return bot.send_message(m.chat.id, f"⏳ Следующий бонус через **{rem // 3600} ч. {(rem % 3600) // 60} мин.**", parse_mode="Markdown", reply_markup=main_menu_kb())
+
+    p_mult = 1 + get_prestige(u)
+    pool = [
+        {"type": "coins", "weight": 550},
+        {"type": "click", "weight": 200},
+        {"type": "case", "name": "📦 Обычный кейс", "weight": 100},
+        {"type": "case", "name": "💼 Бизнес-кейс", "weight": 50},
+        {"type": "case", "name": "🔥 Мифический кейс", "weight": 20},
+        {"type": "case", "name": "👑 Императорский кейс", "weight": 8},
+        {"type": "case", "name": "🪐 Космический кейс", "weight": 2},
+        {"type": "biz", "weight": 50},
+        {"type": "status", "name": "🎁 Баловень Судьбы", "weight": 20},
+    ]
+    pick = random.choices(pool, weights=[x["weight"] for x in pool], k=1)[0]
+    u["last_bonus"] = now
+
+    if pick["type"] == "coins":
+        rew = random.randint(5000, 50000) * p_mult
+        u["balance"] += rew
+        reward_txt = f"💰 **{fmt_num(rew)} токенов**"
+    elif pick["type"] == "click":
+        boost = random.randint(5, 25) * p_mult
+        u["a"] += boost
+        reward_txt = f"⛏️ **Буст базового клика +{fmt_num(boost)}** (теперь: +{fmt_num(get_click_power(u))})"
+    elif pick["type"] == "case":
+        cname = pick["name"]
+        u["owned_cases"][cname] = u["owned_cases"].get(cname, 0) + 1
+        reward_txt = f"📦 **Кейс в инвентарь: {cname} (×1)**"
+    elif pick["type"] == "biz":
+        pending, _ = get_biz_pending(u)
+        if pending > 0:
+            u["balance"] += pending
+        lvls = get_biz_levels(u)
+        lvls["cafe"] = lvls.get("cafe", 0) + 1
+        u["owned_cases"]["__biz_ts__"] = int(time.time())
+        reward_txt = f"🏢 **+1 уровень бизнеса «☕ Кофейня у Казино»** (теперь Ур.{lvls['cafe']})"
+    elif pick["type"] == "status":
+        st_name = pick["name"]
+        if st_name in u["owned_statuses"]:
+            comp = 500000 * p_mult
+            u["balance"] += comp
+            reward_txt = f"♻️ Дубликат статуса **{st_name}** — компенсация **+{fmt_num(comp)} 💰**"
+        else:
+            u["owned_statuses"].append(st_name)
+            u["status"] = st_name
+            reward_txt = f"👑 **Эксклюзивный статус: {st_name}**"
+
+    update_user(m.from_user.id, u)
+    bot.send_message(
+        m.chat.id,
+        f"🎁 **Ежедневный бонус открыт!**\n\n🎉 Ваша награда: {reward_txt}\n💵 Баланс: **{fmt_num(u['balance'])}** токенов",
+        parse_mode="Markdown",
+        reply_markup=main_menu_kb()
+    )
+
 def mines_kb(st, reveal=False):
     kb = types.InlineKeyboardMarkup(row_width=5)
     btns = []
