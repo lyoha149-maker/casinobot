@@ -138,7 +138,7 @@ def event_time_left():
 def cases_kb():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
     for k in get_active_cases().keys():
-        kb.row(k)
+        kb.row(fmt_btn(k))
     kb.row("🔙 В меню")
     return kb
 
@@ -263,6 +263,13 @@ def user_tag(uid):
 def fmt_num(n):
     return f"{int(n):,}".replace(",", " ")
 
+def fmt_btn(label):
+    if " — " in label:
+        name, num = label.rsplit(" — ", 1)
+        if num.isdigit():
+            return f"{name} — {fmt_num(int(num))}"
+    return label
+
 def main_menu_kb():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
     kb.row("⛏️ Фармилка", "🎰 Казино")
@@ -276,9 +283,10 @@ def main_menu_kb():
 def shop_kb():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
     for k in STATUSES:
-        kb.row(k)
+        kb.row(fmt_btn(k))
     kb.row("🔙 В меню")
     return kb
+
 
 def farm_kb():
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
@@ -934,10 +942,12 @@ def open_shop(m):
     u = get_user(m.from_user.id)
     bot.send_message(m.chat.id, f"👑 **Магазин статусов**\n🏅 Текущий: **{u['status']}**\n💵 Баланс: **{fmt_num(u['balance'])}** токенов\n\nВыберите статус:", parse_mode="Markdown", reply_markup=shop_kb())
 
-@bot.message_handler(func=lambda m: m.text in STATUSES)
+@bot.message_handler(func=lambda m: m.text and any(fmt_btn(k) == m.text for k in STATUSES))
 def buy_status(m):
     u = get_user(m.from_user.id)
-    item = STATUSES[m.text]
+    key = next(k for k in STATUSES if fmt_btn(k) == m.text)
+    item = STATUSES[key]
+
     if item["name"] in u["owned_statuses"]:
         u["status"] = item["name"]
         update_user(m.from_user.id, u)
