@@ -1,28 +1,83 @@
 import asyncio
 import time
-from aiogram import Router
+from aiogram import Router, F
 from aiogram.filters import Command, CommandObject
-from aiogram.types import Message
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
 import database as db
-from config import ADMIN_ID
+from config import ADMIN_ID, TESTER_ID, TESTER_IDS
 from database import supabase, user_cache, get_user, mark_dirty, fmt_smart, esc, is_event_active, event_time_left
 
 router = Router()
+release_approvals: set[int] = set()
+
+def _render_release_status() -> tuple[str, InlineKeyboardMarkup]:
+    a_ok = "✅" if ADMIN_ID in release_approvals else "⏳"
+    t_ok = "✅" if TESTER_ID in release_approvals else "⏳"
+    txt = (
+        f"🚀 <b>Протокол запуска релиза v2.0</b>\n"
+        f"━━━━━━━━━━━━━━\n"
+        f"{a_ok} Директор Казино (<code>{ADMIN_ID}</code>)\n"
+        f"{t_ok} Тестировщик (<code>{TESTER_ID}</code>)\n"
+        f"━━━━━━━━━━━━━━\n"
+        f"Для публичного запуска нужно подтверждение <b>2 из 2</b>:"
+    )
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[[
+            InlineKeyboardButton(text="✅ Подтвердить релиз v2.0", callback_data="rel_confirm"),
+            InlineKeyboardButton(text="❌ Сбросить", callback_data="rel_cancel"),
+        ]]
+    )
+    return txt, kb
 
 @router.message(Command("release"))
 async def cmd_release_v2(m: Message, command: CommandObject):
-    if m.from_user.id != ADMIN_ID:
+    if m.from_user.id not in TESTER_IDS:
         return
     arg = (command.args or "").strip().lower()
     if arg in ("off", "0", "false"):
+        release_approvals.clear()
         db.release_v2_flag = False
         supabase.table("promos").upsert({"code": "__RELEASE_V2__", "reward": 0, "uses_left": 0}).execute()
         return await m.answer("🔒 Режим v2.0 закрыт для обычных игроков (работает только для команды).")
 
-    db.release_v2_flag = True
-    supabase.table("promos").upsert({"code": "__RELEASE_V2__", "reward": 1, "uses_left": 0}).execute()
-    await m.answer("🚀 <b>РЕЛИЗ v2.0 ОТКРЫТ ДЛЯ ВСЕХ ИГРОКОВ!</b>")
+    if db.release_v2_flag:
+        return await m.answer("✅ Релиз v2.0 уже открыт для всех игроков! (Выключить: <code>/release off</code>)")
+
+    release_approvals.add(m.from_user.id)
+    txt, kb = _render_release_status()
+    for tid in TESTER_IDS:
+        try:
+            await m.bot.send_message(tid, txt, reply_markup=kb)
+        except Exception:
+            pass
+
+@router.callback_query(F.data.in_({"rel_confirm", "rel_cancel"}))
+async def cb_release_vote(c: CallbackQuery):
+    if c.from_user.id not in TESTER_IDS:
+        return await c.answer("Нет доступа", show_alert=True)
+
+    if c.data == "rel_cancel":
+        release_approvals.clear()
+        await c.answer("Сброшено")
+        return await c.message.edit_text("❌ Подтверждение релиза сброшено.")
+
+    release_approvals.add(c.from_user.id)
+    if len(release_approvals) >= 2:
+        db.release_v2_flag = True
+        supabase.table("promos").upsert({"code": "__RELEASE_V2__", "reward": 1, "uses_left": 0}).execute()
+        await c.answer("🚀 РЕЛИЗ v2.0 ЗАПУЩЕН!", show_alert=True)
+        for tid in TESTER_IDS:
+            try:
+                await c.bot.send_message(tid, "🎉 <b>ОБА ТЕСТИРОВЩИКА ПОДТВЕРДИЛИ ЗАПУСК!</b>\n🚀 <b>Релиз v2.0 открыт для всех игроков!</b>")
+            except Exception:
+                pass
+        return
+
+    await c.answer("✅ Ваш голос учтён! Ждём второго тестировщика.")
+    txt, kb = _render_release_status()
+    await c.message.edit_text(txt, reply_markup=kb)
+
 
 @router.message(Command("give"))
 async def cmd_give(m: Message, command: CommandObject):
