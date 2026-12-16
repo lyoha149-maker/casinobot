@@ -67,7 +67,7 @@ CASES = {
         ],
     },
     "mythic": {
-        "name": "🔥 Мифический кейс", "short": "🔥 Мифический", "price": 20_000,
+        "name": "🔥 Мифический кейс", "short": "🔥 Миф", "price": 20_000,
         "rewards": [
             {"label": "8 000 токенов", "type": "coins", "value": 8_000, "weight": 59},
             {"label": "36 000 токенов", "type": "coins", "value": 36_000, "weight": 33},
@@ -111,7 +111,7 @@ CASES = {
         ],
     },
     "diamond": {
-        "name": "💎 Бриллиантовый кейс", "short": "💎 Бриллиант", "price": 50_000_000,
+        "name": "💎 Бриллиантовый кейс", "short": "💎 Алмаз", "price": 50_000_000,
         "rewards": [
             {"label": "20M токенов", "type": "coins", "value": 20_000_000, "weight": 60},
             {"label": "90M токенов", "type": "coins", "value": 90_000_000, "weight": 33},
@@ -141,7 +141,7 @@ CASES = {
         ],
     },
     "universe": {
-        "name": "🌌 Вселенский кейс", "short": "🌌 Вселенная", "price": 500_000_000_000,
+        "name": "🌌 Вселенский кейс", "short": "🌌 Мир", "price": 500_000_000_000,
         "rewards": [
             {"label": "200B токенов", "type": "coins", "value": 200_000_000_000, "weight": 61.5},
             {"label": "900B токенов", "type": "coins", "value": 900_000_000_000, "weight": 33},
