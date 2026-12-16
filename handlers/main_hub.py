@@ -741,7 +741,7 @@ async def handle_promo_input(m: Message, state: FSMContext):
     u["balance"] += int(promo["reward"])
     mark_dirty(m.from_user.id, u)
     supabase.table("promos").update({"uses_left": int(promo["uses_left"]) - 1}).eq("code", code).execute()
-        await m.answer(f"🎉 Промокод <b>{esc(code)}</b> активирован! <b>+{fmt_smart(promo['reward'])}</b> 💰", reply_markup=main_menu_kb())
+    await m.answer(f"🎉 Промокод <b>{esc(code)}</b> активирован! <b>+{fmt_smart(promo['reward'])}</b> 💰", reply_markup=main_menu_kb())
 
 @router.callback_query(F.data.startswith("tst_"))
 async def cb_tester_panel(c: CallbackQuery):
