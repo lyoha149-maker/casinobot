@@ -7,17 +7,18 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
 from config import ACHIEVEMENTS, CASES, TESTER_IDS
+
+from keyboards import (
+    main_menu_kb, farm_kb, games_hub_kb, empire_hub_kb,
+    profile_hub_kb, top_hub_kb, fame_hub_kb
+)
 from database import (
     supabase, top_cache, esc, fmt_num, fmt_smart, short_num,
     get_user, mark_dirty, get_click_power, calc_next_upgrade,
     get_fame_level, get_fame_info, get_next_fame_info,
     get_stats, add_stat, get_ach_claimed, get_stat_val, grant_status,
     add_bonus_click, get_daily_quests, calc_biz_hourly, get_bank_dep,
-    get_top_board, get_all_cases, find_case_by_name
-)
-from keyboards import (
-    main_menu_kb, farm_kb, games_hub_kb, empire_hub_kb,
-    profile_hub_kb, top_hub_kb, fame_hub_kb
+    get_top_board, get_all_cases, find_case_by_name, get_item_base_price
 )
 
 router = Router()
@@ -50,11 +51,69 @@ def get_unlocked_status_count(u: dict, case_obj: dict) -> tuple[int, int]:
     owned = set(u.get("owned_statuses", []))
     return sum(1 for s in st_rewards if s in owned), len(st_rewards)
 
+def _dup_compensation(case_obj: dict, reward: dict, total_w: float) -> int:
+    return get_item_base_price("status", reward["value"])
+
 def roll_cases_fast(u: dict, case_obj: dict, qty: int) -> str:
     rewards = case_obj["rewards"]
     weights = [float(r["weight"]) for r in rewards]
     total_w = sum(weights)
     tot_coins, tot_click, new_sts, dup_cnt = 0, 0, [], 0
+
+    if qty <= 2500:
+        for won in random.choices(rewards, weights=weights, k=qty):
+            if won["type"] == "coins":
+                tot_coins += int(won["value"])
+            elif won["type"] == "click":
+                tot_click += int(won["value"])
+            elif won["type"] == "status":
+                val = won["value"]
+                if val in u["owned_statuses"]:
+                    tot_coins += _dup_compensation(case_obj, won, total_w)
+                    dup_cnt += 1
+                else:
+                    grant_status(u, val, equip=True)
+                    new_sts.append(val)
+    else:
+        for r in rewards:
+            prob = float(r["weight"]) / total_w
+            cnt = max(0, int(round(random.gauss(qty * prob, (qty * prob * (1.0 - prob)) ** 0.5))))
+            if cnt <= 0:
+                continue
+            if r["type"] == "coins":
+                tot_coins += cnt * int(r["value"])
+            elif r["type"] == "click":
+                tot_click += cnt * int(r["value"])
+            elif r["type"] == "status":
+                val = r["value"]
+                comp = _dup_compensation(case_obj, r, total_w)
+                if val in u["owned_statuses"]:
+                    tot_coins += cnt * comp
+                    dup_cnt += cnt
+                else:
+                    grant_status(u, val, equip=True)
+                    new_sts.append(val)
+                    if cnt > 1:
+                        tot_coins += (cnt - 1) * comp
+                        dup_cnt += (cnt - 1)
+
+    if tot_coins > 0:
+        u["balance"] += tot_coins
+    if tot_click > 0:
+        add_bonus_click(u, tot_click)
+    add_stat(u, "cases", qty)
+
+    lines = [f"🎉 <b>{esc(case_obj['name'])} ×{fmt_num(qty)}</b>", "━━━━━━━━━━━━━━"]
+    if tot_coins > 0:
+        lines.append(f"💰 Токены: <b>+{fmt_smart(tot_coins)}</b>")
+    if tot_click > 0:
+        lines.append(f"⛏️ Вечный клик: <b>+{fmt_num(tot_click)}</b>")
+    if new_sts:
+        lines.append(f"👑 Новые титулы: <b>{esc(', '.join(new_sts))}</b>")
+    if dup_cnt > 0:
+        lines.append(f"♻️ Дубликаты ({fmt_num(dup_cnt)} шт.) → в токены")
+    lines.append(f"━━━━━━━━━━━━━━\n💵 Баланс: <b>{fmt_smart(u['balance'])}</b> 💰")
+    return "\n".join(lines)
 
     if qty <= 2500:
         for won in random.choices(rewards, weights=weights, k=qty):
