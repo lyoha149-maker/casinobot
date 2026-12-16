@@ -2132,10 +2132,3 @@ def handle_steps(m):
                 bot.send_message(m.chat.id, f"🎡 Выпал {res}. Проигрыш!", parse_mode="Markdown", reply_markup=replay_kb("🎡 Рулетка"))
             return
 
-if __name__ == "__main__":
-    while True:
-        try:
-            bot.infinity_polling(skip_pending=True, timeout=20, long_polling_timeout=10)
-        except Exception as e:
-            print("Polling error:", e)
-            time.sleep(3)
