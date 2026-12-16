@@ -177,12 +177,14 @@ async def check_referral_activation(uid: int, u: dict, bot):
         return
 
     oc["__ref_done__"] = True
-    u["balance"] += 25_000
+    new_bonus = 1_000_000
+    u["balance"] += new_bonus
     oc["__ref_pick__"] = int(oc.get("__ref_pick__", 0)) + 1
     mark_dirty(uid, u)
 
     inv_u = get_user(ref_by)
-    inv_u["balance"] += 25_000
+    inv_bonus = max(1_000_000, int(inv_u["balance"] * 0.10))
+    inv_u["balance"] += inv_bonus
     inv_u["owned_cases"]["__ref_pick__"] = int(inv_u["owned_cases"].get("__ref_pick__", 0)) + 1
     add_stat(inv_u, "refs", 1)
     mark_dirty(ref_by, inv_u)
@@ -191,8 +193,8 @@ async def check_referral_activation(uid: int, u: dict, bot):
         inline_keyboard=[[InlineKeyboardButton(text="🎁 Выбрать любой кейс", callback_data="ref_choose_0")]]
     )
     for target, msg_txt in (
-        (uid, "🎉 <b>Реферальный бонус активирован!</b>\nВы получили <b>+25 000 💰</b> и <b>1 бесплатный кейс на выбор</b>!"),
-        (ref_by, "📣 <b>Ваш друг активировал рефералку!</b>\nНаграда: <b>+25 000 💰</b> и <b>1 любой кейс на выбор</b>!")
+        (uid, f"🎉 <b>Реферальный бонус активирован!</b>\nВы получили <b>+{fmt_smart(new_bonus)} 💰</b> и <b>1 бесплатный кейс на выбор</b>!"),
+        (ref_by, f"📣 <b>Ваш друг активировал рефералку!</b>\nНаграда: <b>+{fmt_smart(inv_bonus)} 💰 (+10% от баланса)</b> и <b>1 любой кейс на выбор</b>!")
     ):
         try:
             await bot.send_message(int(target), msg_txt, reply_markup=kb)
@@ -674,7 +676,7 @@ async def cb_ref_menu(c: CallbackQuery):
         f"━━━━━━━━━━━━━━\n"
         f"👥 Приглашено друзей: <b>{refs}</b>\n"
         f"💸 Ваш кэшбэк: <b>+5%</b> от кликов друзей навсегда\n"
-        f"🎁 Бонус (после 25 кликов друга): <b>+25 000 💰</b> и <b>любой постоянный кейс на выбор</b> обоим!\n\n"
+        f"🎁 Бонус (после 25 кликов друга): <b>+1M 💰</b> новичку, <b>+10% от баланса</b> пригласившему и <b>любой кейс на выбор</b> обоим!\n\n"
         f"🔗 Ваша ссылка:\n<code>{link}</code>",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
     )
@@ -739,7 +741,8 @@ async def handle_promo_input(m: Message, state: FSMContext):
     u["balance"] += int(promo["reward"])
     mark_dirty(m.from_user.id, u)
     supabase.table("promos").update({"uses_left": int(promo["uses_left"]) - 1}).eq("code", code).execute()
-    await m.answer(f"🎉 Промокод <b>{esc(code)}</b> активирован! <b>+{fmt_smart(promo['reward'])}</b> 💰", reply_markup=main_menu_kb())
+    await m.answer(f"🎉 Промокод <b>{esc(code)}<
+    /b> активирован! <b>+{fmt_smart(promo['reward'])}</b> 💰", reply_markup=main_menu_kb())
 
 @router.callback_query(F.data.startswith("tst_"))
 async def cb_tester_panel(c: CallbackQuery):
