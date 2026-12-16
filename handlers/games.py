@@ -317,12 +317,11 @@ async def cb_crash(c: CallbackQuery):
         await c.answer(f"💰 +{short_num(win)}!")
         return await c.message.edit_text(f"🚀 <b>Успешный прыжок!</b> Выигрыш: <b>+{fmt_smart(win)}</b> (x{st['mult']})!", reply_markup=replay_solo_kb("crash", st["bet"]))
 
-        if st["step"] > 0 and random.random() < min(0.55, 0.14 + st["step"] * 0.04):
+    if st["step"] > 0 and random.random() < min(0.55, 0.14 + st["step"] * 0.04):
         active_solo.pop(uid, None)
         await c.answer("💥 ВЗРЫВ!")
         return await c.message.edit_text(f"💥 <b>Ракета взорвалась на x{st['mult']}!</b> Ставка сгорела.", reply_markup=replay_solo_kb("crash", st["bet"]))
 
-    st["step"] += 1
     st["mult"] = round(st["mult"] * random.uniform(1.22, 1.48), 2)
     win = int(st["bet"] * st["mult"])
     await c.answer(f"🚀 x{st['mult']}!")
