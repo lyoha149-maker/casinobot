@@ -2,18 +2,6 @@ import telebot
 from telebot import types
 from supabase import create_client, Client
 import os, random, time, threading
-from http.server import HTTPServer, BaseHTTPRequestHandler
-
-class KeepAliveHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(b"Bot is alive!")
-    def do_HEAD(self):
-        self.send_response(200)
-        self.end_headers()
-
-threading.Thread(target=lambda: HTTPServer(("0.0.0.0", int(os.environ.get("PORT", 8080))), KeepAliveHandler).serve_forever(), daemon=True).start()
 
 TOKEN = os.environ.get("TOKEN")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
