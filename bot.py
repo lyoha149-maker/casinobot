@@ -1,11 +1,30 @@
+import os
 import asyncio
 import signal
+import threading
+from http.server import HTTPServer, BaseHTTPRequestHandler
 import telebot
 from aiogram import Bot, Dispatcher, BaseMiddleware
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 
-from config import TOKEN, PORT
+class KeepAliveHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Bot is alive!")
+    def do_HEAD(self):
+        self.send_response(200)
+        self.end_headers()
+    def log_message(self, *_):
+        pass
+
+threading.Thread(
+    target=lambda: HTTPServer(("0.0.0.0", int(os.environ.get("PORT", 8080))), KeepAliveHandler).serve_forever(),
+    daemon=True
+).start()
+
+from config import TOKEN
 from database import load_system_state, db_flush_worker, flush_dirty_sync, is_v2_user
 from handlers import main_hub, empire, trade, games, admin
 from handlers.trade import refund_all_active_trades
@@ -23,24 +42,13 @@ class VersionRouterMiddleware(BaseMiddleware):
             return
         return await handler(event, data)
 
-async def handle_keepalive(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
-    try:
-        await reader.read(1024)
-        writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nBot is alive!")
-        await writer.drain()
-    except Exception:
-        pass
-    finally:
-        writer.close()
-
 def graceful_shutdown(*_):
     refund_all_active_games()
     refund_all_active_trades()
     flush_dirty_sync()
 
 async def main():
-    load_system_state()
-    server = await asyncio.start_server(handle_keepalive, "0.0.0.0", PORT)
+    await asyncio.to_thread(load_system_state)
 
     bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = Dispatcher()
@@ -66,7 +74,6 @@ async def main():
         await dp.start_polling(bot, allowed_updates=["message", "callback_query"])
     finally:
         graceful_shutdown()
-        server.close()
         await bot.session.close()
 
 if __name__ == "__main__":
