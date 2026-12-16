@@ -4,10 +4,10 @@ import random
 import time
 from supabase import create_client, Client
 from config import (
-    SUPABASE_URL, SUPABASE_KEY, ADMIN_ID, TESTER_ID, TESTER_IDS,
-    RELEASE_V2_DEFAULT, MAX_SAFE_INT, SHOP_STATUSES, CASES, EVENT_CASES,
-    BUSINESSES, FAME_TIERS, NO_FEE_STATUSES
+    SUPABASE_URL, SUPABASE_KEY, ADMIN_ID, TESTER_ID, TESTER_IDS, RONALDO_ID,
+    SHOP_STATUSES, CASES, EVENT_CASES, FAME_LEAGUES, ACHIEVEMENTS, BUSINESSES
 )
+
 
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
@@ -297,6 +297,9 @@ def normalize_user(uid: str, u: dict) -> bool:
         changed = True
     if int_uid == TESTER_ID and "🛠️ Тестировщик" not in u["owned_statuses"]:
         grant_status(u, "🛠️ Тестировщик", equip=True)
+        changed = True
+    if int_uid == RONALDO_ID and "🐐 Роналду" not in u["owned_statuses"]:
+        grant_status(u, "🐐 Роналду", equip=True)
         changed = True
 
     if not oc.get("__v2_migrated__"):
