@@ -449,3 +449,70 @@ def refresh_top_if_needed():
         top_cache["time"] = now
     except Exception as e:
         print("Top refresh error:", e)
+def get_top_board(category: str, viewer_uid: str) -> str:
+    refresh_top_if_needed()
+    if category == "fame":
+        rows = top_cache["fame_list"]
+        title = "🌌 <b>ТОП-10 ПО ЛИГАМ СЛАВЫ</b>"
+    elif category == "duel":
+        rows = top_cache["duel_list"]
+        title = "⚔️ <b>ТОП-10 ДУЭЛЯНТОВ</b>"
+    else:
+        rows = top_cache["bal_list"]
+        title = "💰 <b>ТОП-10 БОГАЧЕЙ КАЗИНО</b>"
+
+    if not rows:
+        return f"{title}\n━━━━━━━━━━━━━━\nПока нет активных игроков за 48 ч."
+
+    medals = ["🥇", "🥈", "🥉"]
+    lines = [title, "━━━━━━━━━━━━━━"]
+    for i, r in enumerate(rows[:10]):
+        place = medals[i] if i < 3 else f"<b>{i + 1}.</b>"
+        uname = f"@{esc(r['username'])}" if r["username"] else "Без ника"
+        f_icon = get_fame_info(r["fame"])["icon"] if r["fame"] > 0 else ""
+        if category == "fame":
+            val_txt = f"<b>{esc(get_fame_info(r['fame'])['name'])}</b>"
+        elif category == "duel":
+            val_txt = f"<b>{r['duels']}</b> побед"
+        else:
+            val_txt = f"<b>{short_num(r['balance'])}</b> 💰"
+        lines.append(f"{place} {f_icon}{esc(r['status'])} ({uname}) — {val_txt}")
+
+    lines.append("━━━━━━━━━━━━━━")
+    if int(viewer_uid) in TESTER_IDS:
+        lines.append("📍 Ваше ММР: <i>вне рейтинга (режим команды)</i>")
+    else:
+        pos = next((idx + 1 for idx, r in enumerate(rows) if r["uid"] == str(viewer_uid)), None)
+        lines.append(f"📍 Ваше ММР: <b>#{pos}</b> из {len(rows)} активных" if pos else "📍 Ваше ММР: <i>сделайте действие, чтобы войти в рейтинг</i>")
+    return "\n".join(lines)
+
+def flush_dirty_sync():
+    if not dirty_users:
+        return
+    batch = list(dirty_users)
+    dirty_users.clear()
+    for uid in batch:
+        u = user_cache.get(uid)
+        if not u:
+            continue
+        data = {
+            "balance": clamp_int(u["balance"]),
+            "a": max(1, clamp_int(u["a"])),
+            "cost": max(100, clamp_int(u["cost"])),
+            "last_bonus": int(u.get("last_bonus", 0)),
+            "status": u.get("status", "👶 Новичок"),
+            "owned_statuses": u.get("owned_statuses", ["👶 Новичок"]),
+            "owned_cases": u.get("owned_cases", {}),
+            "username": u.get("username", ""),
+        }
+        try:
+            supabase.table("users").update(data).eq("user_id", uid).execute()
+        except Exception as e:
+            print(f"DB flush error for {uid}:", e)
+            dirty_users.add(uid)
+
+async def db_flush_worker():
+    while True:
+        await asyncio.sleep(3)
+        if dirty_users:
+            await asyncio.to_thread(flush_dirty_sync)
